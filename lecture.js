@@ -33,9 +33,9 @@ const Lecture = (() => {
         const body = els(sp, "p:txBody")[0], ph = els(sp, "p:ph")[0], off = els(sp, "a:off")[0], type = ph ? ph.getAttribute("type") : "";
         return {t: body ? paras(body).trim() : "", title: /title/i.test(type || "") || /^(title|titre)\b/i.test((els(sp, "p:cNvPr")[0] || {getAttribute: () => ""}).getAttribute("name")), skip: /dt|sldNum|ftr/.test(type || ""), x: off ? +off.getAttribute("x") : null};
       }).filter(t => t.t && !t.skip);
-      const tables = els(doc, "a:tbl").map(t => [...t.children].filter(e => e.tagName === "a:tr").map(tr => [...tr.children].filter(e => e.tagName === "a:tc").map(c => paras(c).trim())));
+      const tables = els(doc, "a:tbl").map(t => { const lig = [...t.children].filter(e => e.tagName === "a:tr").map(tr => [...tr.children].filter(e => e.tagName === "a:tc")), o = lig.map(r => r.map(c => paras(c).trim())); o.fus = lig.map(r => r.map(c => c.getAttribute("hMerge") ? "h" : c.getAttribute("vMerge") ? "v" : "")); return o; });
       const charts = els(doc, "c:chart").map(c => { const f = files["ppt/" + String(r[c.getAttribute("r:id")] || "").replace(/^\.\.\/|^\/?ppt\//, "")]; return f ? chart(xml(f)) : null; }).filter(Boolean);
-      return {texts, tables, charts, title: up(texts.filter(t => t.title).map(t => t.t).join(" ")) };
+      return {texts, tables, charts, titre: texts.filter(t => t.title).map(t => t.t).join(" ").replace(/\s+/g, " ").replace(/^\d+[. )]*/, ""), title: up(texts.filter(t => t.title).map(t => t.t).join(" ")) };
     });
   }
   function chart(doc){
@@ -150,14 +150,72 @@ const Lecture = (() => {
     return d;
   }
 
-  function lire(u8, nom){
+  // ----- lecture générale, pour tout pilier ajouté par l'utilisateur
+  const zoneCell = s => zoneOf(String(s || "").replace(/^\s*(ZS|CTE|CT|ZONE)\s+(DE\s+)?/i, ""));
+  const net = s => String(s || "").replace(/\s+/g, " ").trim();
+  function collecteur(){
+    const d = {zones:{}, prov:{}, tot:{}, pct:[], aires:[], ordre:[]};
+    return {d, poser(nom, vals, pc, titre){
+      if (!Object.values(vals).some(v => v != null)) return null;
+      let n = net(nom).slice(0, 90) || "Valeur", i = 2; if (d.ordre.includes(n)) n = `${n} (${titre || "autre tableau"})`; const b = n; while (d.ordre.includes(n)) n = `${b} ${i++}`;
+      d.ordre.push(n); if (pc || /TAUX|%|PROPORTION/.test(up(n))) d.pct.push(n);
+      Object.entries(vals).forEach(([z, v]) => { if (v == null) return; if (z === "_") d.prov[n] = v; else if (z === "T") d.tot[n] = v; else (d.zones[z] = d.zones[z] || {})[n] = v; }); return n;
+    }};
+  }
+  function generique(sl, warn){
+    const C = collecteur(), d = Object.assign(C.d, {points:[], activites:[], defis:[], solutions:[]});
+    sl.forEach((s, i) => {
+      if (/ETAT CRITIQUE/.test(s.title)) return;
+      s.tables.forEach(t => {
+        const nc = Math.max(...t.map(r => r.length)), plein = (r, c) => { while (c > 0 && t.fus[r][c] === "h") c--; while (r > 0 && t.fus[r][c] === "v") r--; return net(t[r][c]); };
+        const parCol = Array.from({length:nc}, (_, c) => t.filter(r => zoneCell(r[c])).length), cz = parCol.indexOf(Math.max(...parCol)), parLig = t.map(r => r.filter(zoneCell).length), lz = parLig.indexOf(Math.max(...parLig));
+        const pc = l => l.some(x => /%/.test(x || ""));
+        if (parCol[cz] >= 2 && parCol[cz] >= parLig[lz]){
+          const deb = t.findIndex(r => zoneCell(r[cz])), noms = Array.from({length:nc}, (_, c) => { const o = []; for (let r = 0; r < deb; r++) { const v = plein(r, c); if (v && !(nc > 2 && Array.from({length:nc}, (_, k) => plein(r, k)).every(x => x === v)) && !o.includes(v)) o.push(v); } return o.join(" · "); });
+          const ca = noms.findIndex(n => /^(AIRES?( DE SANTE)?|AS)$/.test(up(n))); let z0 = null;
+          const lig = t.slice(deb).map((r, k) => { const z = zoneCell(r[cz]), tot = r.some(x => /^TOTAL/.test(up(x))); if (z) z0 = z; return {r, z: tot ? "T" : z || (ca >= 0 && net(r[ca]) ? z0 : null)}; }).filter(l => l.z), as = lig.filter(l => ca >= 0 && l.z !== "T" && net(l.r[ca])).map(l => ({zs:l.z, as:net(l.r[ca])}));
+          for (let c = 0; c < nc; c++) { if (c === cz || c === ca || /^(N|NO|N°|#)$/.test(noms[c].toUpperCase())) continue; const v = {}; lig.forEach(l => { const x = num(l.r[c]); if (x != null) v[l.z] = l.z !== "T" && v[l.z] != null ? v[l.z] + x : x; }); const n = C.poser(noms[c] || `Colonne ${c + 1}`, v, pc(lig.map(l => l.r[c])), s.titre); if (n && as.length) lig.filter(l => l.z !== "T" && net(l.r[ca])).forEach((l, k) => { const x = num(l.r[c]); if (x != null) as[k][n] = x; }); }
+          d.aires.push(...as.filter(a => Object.keys(a).length > 2));
+        } else if (parLig[lz] >= 2){
+          const c1 = t[lz].findIndex(zoneCell); t.forEach((r, k) => { if (k <= lz) return; const nom = [...new Set(Array.from({length:c1}, (_, c) => plein(k, c)).filter(Boolean))].join(" · "), v = {}; r.forEach((x, c) => { const z = zoneCell(t[lz][c]); if (z) { const y = num(x); if (y != null) v[z] = (v[z] || 0) + y; } else if (c > c1 && /^TOT/.test(up(t[lz][c]))) v.T = num(x); }); C.poser(nom, v, pc(r), s.titre); });
+        } else {
+          const h = t.length > 1 && t[0].slice(1).every(x => num(x) === null), cols = Array.from({length:nc}, (_, c) => c).slice(1).filter(c => t.some((r, k) => (!h || k) && num(r[c]) !== null));
+          t.slice(h ? 1 : 0).forEach(r => { const l = net(r[0]); if (!l || num(l) !== null || d.ordre.length > 150) return; cols.forEach(c => C.poser(l + (cols.length > 1 ? " · " + (h && net(t[0][c]) || c) : ""), {_:num(r[c])}, /%/.test(r[c]), s.titre)); });
+        }
+      });
+      s.charts.flat().forEach(c => { const v = {}; c.cats.forEach((k, j) => { const z = zoneCell(k); if (z) v[z] = c.vals[j]; }); if (Object.keys(v).length >= 2) C.poser(c.name || s.titre, v, false, s.titre); });
+      if (!i) return;
+      const txt = s.texts.filter(t => !t.title && !/^\d{1,2}([/.]\d{1,2}[/.]\d{4})?$/.test(t.t)).flatMap(t => lines(t.t)).filter(l => !clinique(l) && !/^(d[ée]fis|pistes? de solutions?)$/i.test(l));
+      if (/SAILLANT|FAITS MARQUANTS/.test(s.title)) d.points.push(...txt); else if (/ACTIVITE/.test(s.title)) d.activites.push(...txt); else if (/SOLUTION|PERSPECTIVE|RECOMMANDATION/.test(s.title) && !/DEFI/.test(s.title)) d.solutions.push(...txt); else if (/DEFI|DIFFICULTE|PROBLEME/.test(s.title)) d.defis.push(...txt);
+    });
+    if (!d.ordre.length) warn.push("Aucun tableau chiffré reconnu : seuls les textes ont été importés.");
+    return d;
+  }
+  // Fichier Excel ou CSV d'un pilier : date, zone de santé, aire (facultative), puis un indicateur par colonne
+  function lireTableau(u8, nom){
+    const t = feuille(u8, nom), brut = (t[0] || []).map(net), h = brut.map(up), ix = re => h.findIndex(x => re.test(x)), iD = ix(/^DATE/), iZ = ix(/^ZONE|^ZS/), iA = ix(/^AIRE|^AS$/), rejets = [], par = {};
+    if (iD < 0 || iZ < 0) throw new Error("Colonnes « date » et « zone de santé » introuvables sur la première ligne.");
+    const ind = brut.map((n, i) => [n, i]).filter(([n, i]) => n && ![iD, iZ, iA].includes(i));
+    t.slice(1).forEach((r, k) => { const raw = r[iD] || "", date = /^\d{5}(\.\d+)?$/.test(raw) ? serial(Math.floor(+raw)) : /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : dateOf(raw), prov = /^(PROVINCE|TOTAL)/.test(up(r[iZ])), z = zoneCell(r[iZ]);
+      if (!date || (!z && !prov)) { rejets.push(k + 2); return; }
+      const d = par[date] = par[date] || {zones:{}, prov:{}, tot:{}, pct:ind.filter(([n]) => /TAUX|%|PROPORTION/.test(up(n))).map(x => x[0]), aires:[], ordre:ind.map(x => x[0]), points:[], activites:[], defis:[], solutions:[]}, a = {zs:z, as:iA >= 0 ? net(r[iA]) : ""};
+      ind.forEach(([n, i]) => { const v = num(r[i]); if (v == null) return; if (prov) { d.prov[n] = v; return; } const o = d.zones[z] = d.zones[z] || {}; if (d.pct.includes(n) && a.as) { a[n] = v; return; } o[n] = (o[n] || 0) + v; a[n] = v; }); if (z && a.as) d.aires.push(a); });
+    return {jours:Object.entries(par).map(([date, data]) => ({date, data})), rejets};
+  }
+  function nomPilier(cover){
+    const l = cover.split("\n").map(net).filter(x => x && !dateOf(x)), p = l.find(x => /PILIER/.test(up(x))); let n = p ? p.replace(/^.*pilier\s*:?\s*/i, "") : "";
+    if (!n && p) n = l[l.indexOf(p) + 1] || ""; return n.replace(/\b(du|le|au)?\s*\d{1,2}\s*[/.-].*$/i, "").trim().slice(0, 50);
+  }
+
+  function lire(u8, nom, piliers = []){
     const sl = slides(u8), warn = [], cover = sl[0].texts.map(t => t.t).join("\n"), u = up(cover);
-    const type = /SURVEILLANCE/.test(u) ? "surv" : /PRISE EN CHARGE/.test(u) ? "pech" : null;
-    if (!type) throw new Error("Rapport non reconnu : la première diapositive doit indiquer « Pilier surveillance » ou « Pilier Prise en charge ».");
+    const plat = u.replace(/[^A-Z0-9]+/g, " "), perso = piliers.filter(p => plat.includes(up(p.mot).replace(/[^A-Z0-9]+/g, " ").trim())).sort((a, b) => b.mot.length - a.mot.length)[0];
+    const type = perso ? perso.id : /SURVEILLANCE/.test(u) ? "surv" : /PRISE EN CHARGE/.test(u) ? "pech" : null;
+    if (!type) { const e = new Error("Pilier inconnu. Créez-le ci-dessous : ce fichier sera ensuite importé automatiquement."); e.pilier = nomPilier(cover) || net(sl[0].titre) || " "; throw e; }
     const dc = dateOf(cover), df = dateOf(nom), date = dc || df;
     if (!date) throw new Error("Aucune date trouvée sur la première diapositive ni dans le nom du fichier.");
     if (dc && df && dc !== df) warn.push(`La date de la première diapositive (${dc.split("-").reverse().join("/")}) diffère de celle du nom de fichier (${df.split("-").reverse().join("/")}).`);
-    const data = type === "surv" ? surveillance(sl, warn) : priseEnCharge(sl, warn);
+    const data = perso ? generique(sl, warn) : type === "surv" ? surveillance(sl, warn) : priseEnCharge(sl, warn);
     return {id:`${type}|${date}`, type, date, fichier:nom, data, avis:warn};
   }
 
@@ -183,5 +241,5 @@ const Lecture = (() => {
       if (!zs || !as || (chiffres && !date)) rejets.push(i + 2); else lignes.push({zs, as, date, ...(chiffres ? v : {}), chiffres}); });
     return {lignes, rejets};
   }
-  return {lire, lireAires, up, zoneOf};
+  return {lire, lireAires, lireTableau, up, zoneOf};
 })();

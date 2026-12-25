@@ -1,7 +1,7 @@
 /* Tableau de bord : filtres, indicateurs, pages et importation */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const cap = z => z.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
-const ONG = [["vue", "Vue d'ensemble"], ["alertes", "Alertes"], ["contacts", "Contacts"], ["cas", "Cas confirmés"], ["pech", "Prise en charge"], ["terrain", "Terrain et aires"], ["donnees", "Données"]];
+const ONG = [["vue", "Vue d'ensemble"], ["alertes", "Alertes"], ["contacts", "Contacts"], ["cas", "Cas confirmés"], ["pech", "Prise en charge"], ["terrain", "Terrain et aires"], ["qualite", "Qualité"], ["donnees", "Données"]];
 const APERCU = !!window.APERCU;
 const C1 = "var(--c1)", C2 = "var(--c2)", C3 = "var(--c3)", GR = "var(--gris)";
 const REPERE = 90; // repère de suivi des contacts, en %
@@ -10,7 +10,7 @@ const AIRES0 = [["ISIRO","Telalingbi"],["ISIRO","Tuluba"],["RUNGU","Nangazizi"],
 
 let F = {zs:"", as:"", per:"7", de:"", a:"", carte:"cas"};
 try { F = {...F, ...JSON.parse(localStorage.getItem("riposte-filtres") || "{}")}; } catch {}
-let surv = [], pech = [], serie = {}, dates = [], aires = [], asDocs = [], mentions = [], dessins = [], journal = [];
+let surv = [], pech = [], piliers = [], regles = [], attentePilier = [], serie = {}, dates = [], aires = [], asDocs = [], mentions = [], dessins = [], journal = [];
 
 /* ---------- préparation des données ---------- */
 function charger(){
@@ -18,10 +18,14 @@ function charger(){
   surv = par("surv"); pech = par("pech"); asDocs = par("as");
   aires = ((d.find(x => x.id === "aires") || {}).data || {aires:AIRES0}).aires;
   serie = {}; surv.forEach(r => Object.entries(r.data.serie || {}).forEach(([k, v]) => serie[k] = {...serie[k], ...v})); // le rapport le plus récent prime
-  dates = [...new Set([...surv, ...pech, ...asDocs].map(r => r.date))].sort();
+  const pd = (d.find(x => x.id === "piliers") || {}).data || {}; regles = pd.regles || [];
+  piliers = (pd.piliers || []).map(p => ({...p, reps:par(p.id)}));
+  dates = [...new Set([...surv, ...pech, ...piliers.flatMap(p => p.reps), ...asDocs].map(r => r.date))].sort();
   mentions = []; const n = s => Lecture.up(s);
-  [...surv, ...pech].forEach(r => [["points", "Points saillants"], ["activites", "Activités"], ["defis", "Défis"], ["solutions", "Solutions"]].forEach(([k, l]) => (r.data[k] || []).forEach(t => { const u = " " + n(t).replace(/[^A-Z0-9]+/g, " ") + " "; aires.forEach(a => { if (u.includes(" " + n(a.nom).replace(/[^A-Z0-9]+/g, " ").trim() + " ")) mentions.push({date:r.date, type:r.type, rub:l, zs:a.zs, as:a.nom, t}); }); })));
+  tousRapports().forEach(r => [["points", "Points saillants"], ["activites", "Activités"], ["defis", "Défis"], ["solutions", "Solutions"]].forEach(([k, l]) => (r.data[k] || []).forEach(t => { const u = " " + n(t).replace(/[^A-Z0-9]+/g, " ") + " "; aires.forEach(a => { if (u.includes(" " + n(a.nom).replace(/[^A-Z0-9]+/g, " ").trim() + " ")) mentions.push({date:r.date, type:r.type, rub:l, zs:a.zs, as:a.nom, t}); }); })));
 }
+const tousRapports = () => [...surv, ...pech, ...piliers.flatMap(p => p.reps)];
+const nomType = t => t === "surv" ? "Surveillance" : t === "pech" ? "Prise en charge" : (piliers.find(p => p.id === t) || {nom:"Pilier supprimé"}).nom;
 const fin = () => dates[dates.length - 1] || "";
 const plus = (d, n) => new Date(Date.parse(d + "T00:00Z") + n * 864e5).toISOString().slice(0, 10);
 function periode(){
@@ -176,11 +180,11 @@ function vPech(){
 
 /* ---------- page : terrain et aires de santé ---------- */
 function vTerrain(){
-  const S = dans(surv), P = dans(pech), M = dans(mentions).filter(m => (!F.zs || m.zs === F.zs || !m.zs) && (!F.as || m.as === F.as)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0), A = dans(asDocs).flatMap(d => d.rows.map(r => ({...r, date:d.date}))).filter(r => (!F.zs || r.zs === F.zs) && (!F.as || Lecture.up(r.as) === Lecture.up(F.as)));
+  const S = dans(surv), P = dans(pech), PP = dans(piliers.flatMap(p => p.reps)), M = dans(mentions).filter(m => (!F.zs || m.zs === F.zs || !m.zs) && (!F.as || m.as === F.as)).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0), A = dans(asDocs).flatMap(d => d.rows.map(r => ({...r, date:d.date}))).filter(r => (!F.zs || r.zs === F.zs) && (!F.as || Lecture.up(r.as) === Lecture.up(F.as)));
   const parAs = {}; A.forEach(r => { const o = parAs[r.zs + "|" + r.as] = parAs[r.zs + "|" + r.as] || {zs:r.zs, as:r.as, j:0, alertes:0, suspects:0, confirmes:0, deces:0, suivre:null, vus:null}; o.j++; ["alertes", "suspects", "confirmes", "deces"].forEach(k => o[k] += r[k] || 0); if (r.suivre != null) { o.suivre = r.suivre; o.vus = r.vus; } });
   const u = F.zs && Lecture.up(F.zs), filt = l => l.filter(t => !u || Lecture.up(t).replace(/-/g, " ").includes(u) || (F.zs === "BOMA MANGBETU" && /BOMA/.test(Lecture.up(t)))), L = der(S), nb = {}; M.forEach(m => nb[m.as] = (nb[m.as] || 0) + 1);
-  const T = [...S, ...P].sort((a, b) => a.date < b.date ? 1 : -1), bloc = k => T.map(r => [r, filt(r.data[k] || [])]).filter(x => x[1].length);
-  const jourL = k => bloc(k).map(([r, l]) => `<div><h3>${jd(r.date)} · ${r.type === "surv" ? "Surveillance" : "Prise en charge"}</h3>${liste(l)}</div>`).join("") || `<p class="mu">Rien pour ce filtre.</p>`;
+  const T = [...S, ...P, ...PP].sort((a, b) => a.date < b.date ? 1 : -1), bloc = k => T.map(r => [r, filt(r.data[k] || [])]).filter(x => x[1].length);
+  const jourL = k => bloc(k).map(([r, l]) => `<div><h3>${jd(r.date)} · ${esc(nomType(r.type))}</h3>${liste(l)}</div>`).join("") || `<p class="mu">Rien pour ce filtre.</p>`;
   return `<div class="tete"><h1>${F.as ? `Aire de santé ${esc(F.as)}` : "Terrain et aires de santé"}</h1><p class="mu">${F.as ? "" : `${Object.keys(nb).length} aires de santé citées dans les rapports de la période.`}</p></div>
   ${carte("Chiffres par aire de santé", "Données importées par fichier Excel ou CSV", A.length ? tab(["Aire", "Zone", "Jours", "Alertes", "Suspects", "Confirmés", "Décès", "Contacts vus"], Object.values(parAs).sort((a, b) => b.alertes - a.alertes).map(o => ({c:[`<b>${esc(o.as)}</b>`, cap(o.zs), o.j, nf(o.alertes), nf(o.suspects), nf(o.confirmes), nf(o.deces), o.suivre ? `${nf(o.vus)}/${nf(o.suivre)} ${etTaux(o.vus / o.suivre * 100)}` : "—"]}))) : vide(`Les rapports PowerPoint ne contiennent aucun tableau par aire de santé. Pour avoir ces chiffres, importez chaque jour le modèle à remplir, disponible dans <a href="#donnees">Données</a>.`))}
   ${carte("Ce que disent les rapports sur les aires de santé", "Phrases des rapports où une aire est nommée", M.length ? `<div class="aires">${Object.entries(M.reduce((o, m) => ((o[m.zs + "|" + m.as] = o[m.zs + "|" + m.as] || []).push(m), o), {})).sort((a, b) => b[1].length - a[1].length).map(([k, l]) => { const [zs, as] = k.split("|"), vu = new Set(); return `<div><div class="rang"><h3>${esc(as)}</h3>${zs ? `<span class="mu pt-s">${cap(zs)}</span>` : `<span class="et wa">Zone à préciser</span>`}${F.as ? "" : `<button class="b s" data-as="${esc(as)}" data-asz="${esc(zs)}">Filtrer</button>`}</div><ul class="l">${l.map(m => { const x = extrait(m.t, m.as); if (vu.has(x)) return ""; vu.add(x); return `<li><span class="mu pt-s">${jd(m.date)} · ${m.rub}</span><br>${x}</li>`; }).join("")}</ul></div>`; }).join("")}</div>` : `<p class="mu">Aucune mention sur cette période avec ces filtres.</p>`)}
@@ -190,81 +194,61 @@ function vTerrain(){
 }
 function extrait(t, as){ const p = t.split(/\s*[;.]\s+/).filter(x => Lecture.up(x).includes(Lecture.up(as))).join(" ; ") || t, i = p.toLowerCase().indexOf(as.toLowerCase()); return i < 0 ? esc(p) : esc(p.slice(0, i)) + "<b>" + esc(p.slice(i, i + as.length)) + "</b>" + esc(p.slice(i + as.length)); }
 
-/* ---------- contrôles de cohérence ---------- */
-function controles(r){
-  const o = [], d = r.data, e = (a, b, t) => { if (a != null && b != null && Math.abs(a - b) > .05) o.push(t); };
-  if (r.type === "surv"){
-    const ap = d.apercu || {}, ct = d.casTot || {};
-    if (d.cas) { const T = k => som(Object.values(d.cas), x => x[k]); e(T("cas"), ap.cumul, `Cumul des cas : ${ap.cumul} dans l'aperçu, ${T("cas")} en additionnant les zones.`); e(T("deces"), ap.deces, `Décès cumulés : ${ap.deces} dans l'aperçu, ${T("deces")} dans le tableau par zone.`); e(T("gueris"), ct.gueris, `Guéris : total affiché ${ct.gueris}, somme des zones ${T("gueris")}.`);
-      Object.entries(d.cas).forEach(([z, c]) => { if (c.gueris + c.deces > c.cas) o.push(`${cap(z)} : guéris (${c.gueris}) et décès (${c.deces}) dépassent les cas (${c.cas}).`); });
-      const p = avant(r.date); if (p) Object.entries(d.cas).forEach(([z, c]) => { const q = casZ(p, z); [["cas", "cas"], ["gueris", "guéris"], ["deces", "décès"]].forEach(([k, l]) => { if (c[k] < q[k]) o.push(`${cap(z)} : le cumul des ${l} baisse, de ${q[k]} (${jd(p.date)}) à ${c[k]}.`); }); }); }
-    if (ap.vivants != null) e(ap.vivants + ap.deces, ap.cumul, `Aperçu : vivants (${ap.vivants}) + décès (${ap.deces}) = ${ap.vivants + ap.deces}, mais cumul = ${ap.cumul}.`);
-    if (ap.agentsTotal && Object.keys(ap.agents || {}).length) { const s = som(Object.values(ap.agents), a => a.cas); e(s, ap.agentsTotal, `Agents de santé : total affiché ${ap.agentsTotal}, somme des zones ${s}.`); }
-    if (d.alertes) { const l = Object.entries(d.alertes).filter(x => x[1]), T = k => som(l, x => x[1][k]), t = d.alertesTot || {}; [["total", "reçues"], ["ver", "vérifiées"], ["val", "validées"], ["inv", "invalidées"]].forEach(([k, n]) => e(T(k), t[k], `Alertes ${n} : total affiché ${t[k]}, somme des zones ${T(k)}.`));
-      l.forEach(([z, a]) => { if (a.total != null && a.ver != null && a.ver < a.total) o.push(`${cap(z)} : ${a.total - a.ver} alerte(s) non vérifiée(s) sur ${a.total}.`); if (a.val != null && a.inv != null && a.ver != null && a.val + a.inv !== a.ver) o.push(`${cap(z)} : validées (${a.val}) + invalidées (${a.inv}) ≠ vérifiées (${a.ver}).`); });
-      const s = serie[r.date]; if (s) e(s.alertes, T("total"), `Courbe des alertes : ${s.alertes} pour ce jour, contre ${T("total")} dans le tableau.`);
-      if (d.sources && d.sources.total) e(d.sources.total.total, T("total"), `Alertes par source : ${d.sources.total.total}, contre ${T("total")} par zone.`); }
-    if (d.contacts) { const p = der(surv.filter(x => x.date < r.date && x.data.contacts)); Object.entries(d.contacts).forEach(([z, c]) => { if (!c) return; const m = som(["absence", "perdus", "jamais", "refus", "deplaces"], k => c[k]); e(m, c.suivre - c.vus, `${cap(z)} : ${c.suivre - c.vus} contacts non vus, mais ${m} raisons données.`); const q = p && plus(p.date, 1) === r.date && p.data.contacts[z]; if (q && q.reste != null) e(c.report, q.reste, `${cap(z)} : report de ${c.report} contacts, alors que ${q.reste} restaient à suivre la veille.`); }); }
-    if (d.sites && d.sitesTot) { const a = som(d.sites, s => s.vis); e(a, d.sitesTot.vis, `Sites visités : total affiché ${d.sitesTot.vis}, somme ${a}.`); }
-  } else {
-    const N = {litsC:"Lits confirmés", hospC:"Confirmés hospitalisés", hospS:"Suspects hospitalisés", admS:"Admissions de suspects", gueris:"Guéris", decC:"Décès de confirmés", decS:"Décès de suspects", decS24:"Décès de suspects en moins de 24 h", legerC:"Confirmés légers", cumC:"Cumul confirmés", cumS:"Cumul suspects", cumG:"Cumul guéris", cumD:"Cumul décès"}, s = k => som(CTES, c => d.cte[c][k]);
-    Object.entries(N).forEach(([k, n]) => e(s(k), d.tot[k], `${n} : total affiché ${d.tot[k]}, somme des centres ${s(k)}.`));
-    CTES.forEach(c => { const x = d.cte[c], a = (x.legerC || 0) + (x.modereC || 0) + (x.severeC || 0); if (x.hospC != null && a !== x.hospC) o.push(`${nomCte(c)} : ${x.hospC} confirmés hospitalisés, mais ${a} classés par gravité.`); });
-    const p = der(pech.filter(x => x.date < r.date)); if (p) CTES.forEach(c => ["cumC", "cumS", "cumG", "cumD"].forEach(k => { if (d.cte[c][k] < p.data.cte[c][k]) o.push(`${nomCte(c)} : ${N[k].toLowerCase()} baisse, de ${p.data.cte[c][k]} (${jd(p.date)}) à ${d.cte[c][k]}.`); }));
-  }
-  return [...(r.avis || []), ...o];
-}
-
 /* ---------- page : données ---------- */
 function proposees(){
   const connu = new Set(aires.map(a => Lecture.up(a.nom))), o = {}, non = /^(DC|DONT|AS|ZS|HGR|CTE|CT|CREC|EDS|EPI|POC|RA|ESS|ET|LA|LE|LES|DE|DU)$/;
   const aj = (zs, nom) => { const u = Lecture.up(nom); if (nom.length > 3 && !connu.has(u) && !non.test(u) && !Lecture.zoneOf(nom)) o[u] = {zs, nom:nom[0].toUpperCase() + nom.slice(1).toLowerCase()}; };
-  surv.forEach(r => ["points", "activites", "defis", "solutions"].forEach(k => (r.data[k] || []).forEach(t => {
+  tousRapports().forEach(r => ["points", "activites", "defis", "solutions"].forEach(k => (r.data[k] || []).forEach(t => {
     for (const m of t.matchAll(/\bAS\s+(?:de\s+|d['’])?([A-ZÀ-Ý][\wÀ-ÿ-]+)/g)) { const z = ZONES.find(z => Lecture.up(t.slice(Math.max(0, m.index - 30), m.index + 50)).includes(z)); aj(z || "", m[1]); }
     for (const m of t.matchAll(/([A-ZÀ-Ý][a-zà-ÿ]+)\s+\d+\s*\(([^)]+)\)/g)) { const z = Lecture.zoneOf(m[1]); if (z) for (const x of m[2].matchAll(/([A-ZÀ-Ý][a-zà-ÿ]{3,})\s+\d+/g)) aj(z, x[1]); }
   })));
   return Object.values(o);
 }
 function vDonnees(){
-  const ed = Base.peutEcrire(), J = dates.slice(-14), tout = [...surv, ...pech].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.type < b.type ? 1 : -1), Q = dans([...surv, ...pech].sort((a, b) => a.date < b.date ? 1 : -1)).map(r => [r, controles(r)]).filter(x => x[1].length), pr = proposees();
-  const manque = dates.length ? (() => { const o = []; for (let d = dates[0]; d <= fin(); d = plus(d, 1)) { if (!surv.some(r => r.date === d)) o.push(`surveillance du ${jd(d)}`); if (!pech.some(r => r.date === d)) o.push(`prise en charge du ${jd(d)}`); } return o; })() : [];
-  return `<div class="tete"><h1>Données</h1><p class="mu">${surv.length} rapports de surveillance et ${pech.length} de prise en charge${dates.length ? `, du ${jd(dates[0])} au ${jd(fin())}` : ""}.</p></div>
+  const ed = Base.peutEcrire(), tout = tousRapports().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.type < b.type ? 1 : -1), pr = proposees();
+  const manque = dates.length ? (() => { const o = []; for (let d = dates[0]; d <= fin(); d = plus(d, 1)) { if (!surv.some(r => r.date === d)) o.push(`surveillance du ${jd(d)}`); if (!pech.some(r => r.date === d)) o.push(`prise en charge du ${jd(d)}`); piliers.forEach(p => { if (p.reps.length && d >= p.reps[0].date && !p.reps.some(r => r.date === d)) o.push(`${p.nom} du ${jd(d)}`); }); } return o; })() : [];
+  return `<div class="tete"><h1>Données</h1><p class="mu">${surv.length} rapports de surveillance, ${pech.length} de prise en charge${piliers.map(p => `, ${p.reps.length} de ${esc(p.nom)}`).join("")}${dates.length ? `, du ${jd(dates[0])} au ${jd(fin())}` : ""}.</p></div>
   ${ed ? depot() : vide("Votre compte permet la consultation. Seuls un importateur ou un administrateur ajoutent des rapports.")}
-  ${manque.length ? vide(`<b>Rapports manquants :</b> ${manque.slice(-12).join(", ")}.`) : ""}
-  ${J.length ? carte("Complétude des rapports d'alerte", "Alertes reçues par zone et par jour ; ND = la zone n'a pas rapporté", `<div class="tw"><table class="mat fix"><thead><tr><th>Zone</th>${J.map(d => `<th>${jd(d)}</th>`).join("")}</tr></thead><tbody>${ZONES.map(z => `<tr><td>${cap(z)}</td>${J.map(d => { const r = surv.find(x => x.date === d), a = r && r.data.alertes && r.data.alertes[z]; return `<td>${!r ? "" : a ? `<i class="ok">${nf(a.total)}</i>` : `<i class="ko">ND</i>`}</td>`; }).join("")}</tr>`).join("")}<tr class="tot"><td>Zones</td>${J.map(d => { const r = surv.find(x => x.date === d); return `<td>${r && r.data.alertes ? ZONES.filter(z => r.data.alertes[z]).length + "/13" : "—"}</td>`; }).join("")}</tr></tbody></table></div>`) : ""}
-  ${carte("Points à vérifier dans les rapports", "Écarts trouvés automatiquement sur la période. L'application affiche les chiffres tels qu'ils sont écrits et ne corrige rien.", Q.length ? Q.map(([r, l], i) => `<details class="tv" ${i < 1 ? "open" : ""}><summary>${jd(r.date)} · ${r.type === "surv" ? "Surveillance" : "Prise en charge"} : ${l.length} point${l.length > 1 ? "s" : ""}</summary>${liste(l)}</details>`).join("") : `<p class="mu">Aucun écart détecté.</p>`)}
-  <div class="g2">${carte("Rapports importés", "Réimporter un rapport remplace la version précédente", tout.length ? `<div class="tw" style="max-height:380px;overflow:auto"><table><tbody>${tout.map(r => `<tr><td>${jd(r.date)}/${r.date.slice(0, 4)}</td><td>${r.type === "surv" ? "Surveillance" : "Prise en charge"}</td><td>${ed ? `<button class="b s d" data-suppr="${r.id}">Supprimer</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mu">Aucun rapport.</p>`)}
+  ${manque.length ? vide(`<b>Rapports manquants :</b> ${esc(manque.slice(-12).join(", "))}.`) : ""}
+  ${dates.length ? `<div class="info">Complétude, anomalies et cohérence entre piliers : voir l'onglet <a href="#qualite">Qualité</a>.</div>` : ""}
+  ${cartePiliers(ed)}
+  <div class="g2">${carte("Rapports importés", "Réimporter un rapport remplace la version précédente", tout.length ? `<div class="tw" style="max-height:380px;overflow:auto"><table><tbody>${tout.map(r => `<tr><td>${jd(r.date)}/${r.date.slice(0, 4)}</td><td>${esc(nomType(r.type))}</td><td>${ed ? `<button class="b s d" data-suppr="${esc(r.id)}">Supprimer</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mu">Aucun rapport.</p>`)}
   ${carte("Aires de santé", `${aires.length} aires enregistrées. Elles servent au filtre et à la recherche dans les textes.`, `${pr.length && ed ? `<div class="info">Aires repérées dans les textes, à confirmer :<div class="rang" style="margin-top:6px">${pr.map(a => `<button class="b s" data-aj="${esc(a.zs + "|" + a.nom)}">+ ${esc(a.nom)}${a.zs ? ` (${cap(a.zs)})` : ""}</button>`).join("")}</div></div>` : ""}
     ${ed ? `<form class="rang" id="f-aire"><select class="ch-in" id="a-zs" style="width:auto" aria-label="Zone">${ZONES.map(z => `<option value="${z}">${cap(z)}</option>`).join("")}</select><input class="ch-in" id="a-nom" placeholder="Nom de l'aire" aria-label="Nom de l'aire" style="flex:1 1 130px;width:auto"><button class="b">Ajouter</button></form>` : ""}
     <div class="tw" style="max-height:300px;overflow:auto"><table><tbody>${[...aires].sort((a, b) => (a.zs || "").localeCompare(b.zs || "") || a.nom.localeCompare(b.nom)).map(a => `<tr><td>${a.zs ? cap(a.zs) : `<span class="et wa">Zone à préciser</span>`}</td><td><b>${esc(a.nom)}</b></td><td>${ed ? `<button class="b s d" data-ra="${esc(a.zs + "|" + a.nom)}">Retirer</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`)}</div>
   ${APERCU ? "" : carte("Sauvegarde et export", "", `<div class="rang"><button class="b" id="x-save">Sauvegarder toutes les données</button><button class="b" id="x-csv">Exporter vers Excel (CSV)</button><button class="b" id="x-mod">Modèle par aire de santé</button></div><p class="mu pt-s">La sauvegarde se restaure en l'important comme un rapport, sur n'importe quel appareil.</p>`)}
   ${Base.partage ? carte("Compte et accès", `${esc(Base.email())} · ${Base.role()}`, `<div class="rang"><button class="b" id="x-sync">Synchroniser maintenant</button><button class="b" id="x-out">Se déconnecter</button></div>${Base.role() === "admin" ? `<div class="tw"><table><tbody>${Base.profils().map(p => `<tr><td>${esc(p.email)}</td><td><select class="ch-in" style="width:auto" data-role="${p.id}" aria-label="Rôle">${[["attente", "En attente (aucun accès)"], ["lecteur", "Lecteur"], ["importateur", "Importateur"], ["admin", "Administrateur"]].map(([k, l]) => `<option value="${k}" ${k === p.role ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>` : ""}`) : ""}`;
 }
-const depot = () => `<div class="depot" id="depot"><h2>Importer les rapports du jour</h2><p class="mu">Rapports PowerPoint de surveillance et de prise en charge (.pptx), données par aire (.csv, .xlsx) ou sauvegarde (.json). Plusieurs fichiers à la fois.</p><button class="b p" data-import>Choisir les fichiers</button></div>${journal.length ? `<section class="c"><h2>Dernière importation</h2><ul class="l">${journal.map(j => `<li><span class="et ${j.k}">${{ok:"Importé", wa:"À vérifier", ko:"Refusé"}[j.k]}</span> ${esc(j.t)}</li>`).join("")}</ul></section>` : ""}`;
-async function importer(files){
-  journal = []; const docs = []; let nd = [...aires], ndChange = false; msg("Lecture des fichiers…", 60000);
+const depot = () => `<div class="depot" id="depot"><h2>Importer les rapports du jour</h2><p class="mu">Rapports PowerPoint de tous les piliers (.pptx), données par aire (.csv, .xlsx) ou sauvegarde (.json). Plusieurs fichiers à la fois.</p><button class="b p" data-import>Choisir les fichiers</button></div>${journal.length ? `<section class="c"><h2>Dernière importation</h2><ul class="l">${journal.map(j => `<li><span class="et ${j.k}">${{ok:"Importé", wa:"À vérifier", ko:"Refusé"}[j.k]}</span> ${esc(j.t)}${j.p ? ` <button class="b s" data-cp="${esc(j.p)}">Créer ce pilier</button>` : ""}</li>`).join("")}</ul></section>` : ""}`;
+async function importer(files, cible){
+  journal = []; attentePilier = []; const docs = []; let nd = [...aires], ndChange = false; msg("Lecture des fichiers…", 60000);
   const asMap = Object.fromEntries(asDocs.map(d => [d.date, d.rows]));
   for (const f of files){
     try {
       const u8 = new Uint8Array(await f.arrayBuffer());
       if (/\.json$/i.test(f.name)){
         const j = JSON.parse(fflate.strFromU8(u8)); if (j.app !== "riposte-haut-uele" || !Array.isArray(j.docs)) throw new Error("Ce fichier n'est pas une sauvegarde de l'application.");
-        j.docs.forEach(d => { if (/^(surv|pech|as)\|\d{4}-\d{2}-\d{2}$|^aires$/.test(d.id) && d.data) { docs.push({id:d.id, data:d.data}); if (d.id === "aires") { nd = d.data.aires; } else if (d.id.startsWith("as|")) asMap[d.data.date] = d.data.rows; } }); journal.push({k:"ok", t:`${f.name} : ${j.docs.length} éléments restaurés`});
+        j.docs.forEach(d => { if (/^(surv|pech|as|p_[a-z0-9]+)\|\d{4}-\d{2}-\d{2}$|^(aires|piliers)$/.test(d.id) && d.data) { docs.push({id:d.id, data:d.data}); if (d.id === "aires") { nd = d.data.aires; } else if (d.id.startsWith("as|")) asMap[d.data.date] = d.data.rows; } }); journal.push({k:"ok", t:`${f.name} : ${j.docs.length} éléments restaurés`});
+      } else if (cible && /\.(csv|xlsx|txt)$/i.test(f.name)){
+        const {jours, rejets} = Lecture.lireTableau(u8, f.name); if (!jours.length) throw new Error("Aucune ligne valable.");
+        jours.forEach(({date, data}) => { const old = docs.find(d => d.id === `${cible}|${date}`) || Base.tous().find(d => d.id === `${cible}|${date}`), o = old && old.data && old.data.data; if (o) { ["points", "activites", "defis", "solutions"].forEach(k => data[k] = o[k] || []); } docs.push({id:`${cible}|${date}`, data:{id:`${cible}|${date}`, type:cible, date, fichier:f.name, avis:[], data}}); });
+        const inc = jours.flatMap(j => j.data.aires).filter(a => !nd.some(x => x.zs === a.zs && Lecture.up(x.nom) === Lecture.up(a.as))); inc.forEach(a => { if (!nd.some(x => x.zs === a.zs && Lecture.up(x.nom) === Lecture.up(a.as))) { nd = nd.concat({zs:a.zs, nom:a.as}); ndChange = true; } });
+        journal.push({k:rejets.length ? "wa" : "ok", t:`${nomType(cible)} : ${jours.length} jour${jours.length > 1 ? "s" : ""} importé${jours.length > 1 ? "s" : ""}${rejets.length ? ` ; lignes ignorées : ${rejets.slice(0, 15).join(", ")}` : ""}`});
       } else if (/\.(csv|xlsx|txt)$/i.test(f.name)){
         const {lignes, rejets} = Lecture.lireAires(u8, f.name); if (!lignes.length) throw new Error("Aucune ligne valable.");
         const touche = new Set(); lignes.forEach(({chiffres, date, ...r}) => { if (!nd.some(a => a.zs === r.zs && Lecture.up(a.nom) === Lecture.up(r.as))) { nd = nd.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(r.as)).concat({zs:r.zs, nom:r.as}); ndChange = true; } if (chiffres) { asMap[date] = (asMap[date] || []).filter(x => !(x.zs === r.zs && Lecture.up(x.as) === Lecture.up(r.as))).concat(r); touche.add(date); } });
         touche.forEach(d => docs.push({id:"as|" + d, data:{date:d, rows:asMap[d]}})); journal.push({k:rejets.length ? "wa" : "ok", t:`${f.name} : ${lignes.length} lignes par aire de santé${rejets.length ? ` ; lignes ignorées : ${rejets.slice(0, 15).join(", ")} (zone, aire ou date non reconnue)` : ""}`});
       } else if (/\.pptx$/i.test(f.name)){
-        const r = Lecture.lire(u8, f.name), rem = Base.tous().some(d => d.id === r.id) || docs.some(d => d.id === r.id); docs.push({id:r.id, data:r});
-        journal.push({k:r.avis.length ? "wa" : "ok", t:`${r.type === "surv" ? "Surveillance" : "Prise en charge"} du ${jd(r.date)}/${r.date.slice(0, 4)}${rem ? " (remplace la version précédente)" : ""}${r.data.cliniqueIgnoree ? " ; fiche clinique individuelle ignorée" : ""}${r.avis.length ? " : " + r.avis.join(" ") : ""}`});
+        const r = Lecture.lire(u8, f.name, piliers), rem = Base.tous().some(d => d.id === r.id) || docs.some(d => d.id === r.id); docs.push({id:r.id, data:r});
+        journal.push({k:r.avis.length ? "wa" : "ok", t:`${nomType(r.type)} du ${jd(r.date)}/${r.date.slice(0, 4)}${rem ? " (remplace la version précédente)" : ""}${r.data.cliniqueIgnoree ? " ; fiche clinique individuelle ignorée" : ""}${r.avis.length ? " : " + r.avis.join(" ") : ""}`});
       } else throw new Error(/\.ppt$/i.test(f.name) ? "Ancien format .ppt : enregistrez le fichier en .pptx." : "Format non pris en charge.");
-    } catch (e) { journal.push({k:"ko", t:`${f.name} : ${e.message}`}); }
+    } catch (e) { if (e.pilier) attentePilier.push(f); journal.push({k:"ko", t:`${f.name} : ${e.message}`, p:e.pilier}); }
   }
   if (ndChange) docs.push({id:"aires", data:{aires:nd}});
   const n = journal.filter(j => j.k !== "ko").length;
   try { if (docs.length) await Base.ecrire(docs); msg(n ? `${n} fichier${n > 1 ? "s" : ""} importé${n > 1 ? "s" : ""}` : "Aucun fichier importé"); }
   catch (e) { journal.push({k:"wa", t:`Enregistré sur cet appareil, mais pas encore partagé : ${e.message}`}); msg("Partage impossible pour le moment"); }
-  charger(); location.hash = "donnees"; rendre();
+  charger(); if (!cible || journal.some(j => j.k !== "ok")) location.hash = "donnees"; rendre();
 }
 
 /* ---------- export ---------- */
@@ -277,8 +261,8 @@ function exportCsv(){
 }
 
 /* ---------- cadre général ---------- */
-const PAGES = {vue:vVue, alertes:vAlertes, contacts:vContacts, cas:vCas, pech:vPech, terrain:vTerrain, donnees:vDonnees};
-const page = () => { const h = location.hash.slice(1); return PAGES[h] ? h : "vue"; };
+const PAGES = {vue:vVue, alertes:vAlertes, contacts:vContacts, cas:vCas, pech:vPech, terrain:vTerrain, qualite:vQualite, donnees:vDonnees};
+const page = () => { const h = location.hash.slice(1); return PAGES[h] || piliers.some(p => p.id === h) ? h : "vue"; };
 let msgT; function msg(t, d = 3500){ let m = $(".msg"); if (!m) m = document.body.appendChild(Object.assign(document.createElement("div"), {className:"msg"})); m.setAttribute("role", "status"); m.textContent = t; clearTimeout(msgT); msgT = setTimeout(() => m.remove(), d); }
 function filtres(){
   const [a, b] = periode(), la = aires.filter(x => !F.zs || x.zs === F.zs || !x.zs).sort((x, y) => x.nom.localeCompare(y.nom)), o = (v, l, s) => `<option value="${esc(v)}" ${s ? "selected" : ""}>${esc(l)}</option>`;
@@ -292,13 +276,13 @@ let derniere;
 function rendre(){
   const p = page(); dessins = [];
   if (F.as && !aires.some(a => a.nom === F.as && (!F.zs || !a.zs || a.zs === F.zs))) F.as = "";
-  $("#nav").innerHTML = ONG.map(([k, l]) => `<a href="#${k}" ${k === p ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+  $("#nav").innerHTML = [...ONG.slice(0, 5), ...piliers.map(p => [p.id, esc(p.nom)]), ...ONG.slice(5)].map(([k, l]) => `<a href="#${k}" ${k === p ? 'aria-current="page"' : ""}>${l}</a>`).join("");
   if (p !== derniere) { derniere = p; const c = $("#nav [aria-current]"), n = $("#nav"); n.scrollLeft = c.offsetLeft - n.offsetLeft - 60; }
-  const vd = !surv.length && !pech.length; $("#filtres").hidden = vd; $("#bt-import").hidden = !Base.peutEcrire();
+  const vd = !tousRapports().length; $("#filtres").hidden = vd; $("#bt-import").hidden = !Base.peutEcrire();
   $("#etat").textContent = vd ? "Aucune donnée importée" : `Dernier rapport : ${jl(fin())}${Base.attente() ? " · en attente de partage" : Base.partage && !navigator.onLine ? " · hors connexion" : ""}`;
   if (!vd) filtres();
   if (vd && p !== "donnees") $("#main").innerHTML = `<div class="tete"><h1>Commencez par importer vos rapports</h1><p class="mu">Sélectionnez en une fois tous les rapports quotidiens déjà disponibles. Le tableau de bord se remplit aussitôt.</p></div>${Base.peutEcrire() ? depot() : vide("Aucun rapport n'a encore été partagé.")}`;
-  else $("#main").innerHTML = PAGES[p]();
+  else $("#main").innerHTML = PAGES[p] ? PAGES[p]() : vPilier(piliers.find(x => x.id === p));
   dessiner(); try { localStorage.setItem("riposte-filtres", JSON.stringify(F)); } catch {}
 }
 const dessiner = () => $$("[data-g]").forEach(e => dessins[+e.dataset.g](e));
@@ -307,7 +291,8 @@ addEventListener("hashchange", () => { if ($("#nav").children.length) { rendre()
 const ecrireAires = async l => { try { await Base.ecrire([{id:"aires", data:{aires:l}}]); } catch (e) { msg(e.message); } charger(); rendre(); };
 document.addEventListener("click", async e => {
   const t = e.target, q = s => t.closest(s); let x;
-  if (t.id === "bt-import" || q("[data-import]")) $("#fichiers").click();
+  if (await clicPiliers(t, q)) return;
+  if (t.id === "bt-import" || q("[data-import]")) { ciblePilier = null; $("#fichiers").click(); }
   else if (t.id === "f-raz") { F.zs = F.as = ""; rendre(); }
   else if ((x = q("[data-as]"))) { F.as = x.dataset.as; if (x.dataset.asz) F.zs = x.dataset.asz; rendre(); scrollTo(0, 0); }
   else if ((x = q("[data-zs]"))) { F.zs = F.zs === x.dataset.zs ? "" : x.dataset.zs; F.as = ""; rendre(); }
@@ -321,10 +306,11 @@ document.addEventListener("click", async e => {
   else if (t.id === "x-out") { await Base.sortir(); location.reload(); }
   else if (t.id === "installer" && invite) { invite.prompt(); invite = null; t.hidden = true; }
 });
-document.addEventListener("submit", e => { if (e.target.id !== "f-aire") return; e.preventDefault(); const nom = $("#a-nom").value.trim(), zs = $("#a-zs").value; if (nom && !aires.some(a => a.zs === zs && Lecture.up(a.nom) === Lecture.up(nom))) ecrireAires([...aires.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(nom)), {zs, nom}]); });
+document.addEventListener("submit", e => { if (soumetPiliers(e)) return; if (e.target.id !== "f-aire") return; e.preventDefault(); const nom = $("#a-nom").value.trim(), zs = $("#a-zs").value; if (nom && !aires.some(a => a.zs === zs && Lecture.up(a.nom) === Lecture.up(nom))) ecrireAires([...aires.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(nom)), {zs, nom}]); });
 document.addEventListener("change", async e => {
   const t = e.target, v = t.value;
-  if (t.id === "fichiers") { const f = [...t.files]; t.value = ""; if (f.length) importer(f); return; }
+  if (t.id === "fichiers") { const f = [...t.files]; t.value = ""; if (f.length) importer(f, ciblePilier); return; }
+  if (await changePiliers(t, v)) return;
   if (t.dataset.role) { try { await Base.changerRole(t.dataset.role, v); msg("Rôle modifié"); } catch (er) { msg(er.message); } rendre(); return; }
   if (t.id === "f-zs") { F.zs = v; F.as = ""; } else if (t.id === "f-as") { F.as = v; const a = aires.find(x => x.nom === v); if (a && a.zs) F.zs = a.zs; }
   else if (t.id === "f-per") { if (v === "perso") [F.de, F.a] = periode(); F.per = v; } else if (t.id === "f-de" && v) F.de = v; else if (t.id === "f-a" && v) F.a = v; else if (t.id === "f-carte") F.carte = v; else return;

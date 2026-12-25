@@ -13,6 +13,7 @@ function controles(r){
       egal(T("gueris"), ct.gueris, TX, "Guéris : total affiché et somme des zones", "", `Guéris : total affiché ${ct.gueris}, somme des zones ${T("gueris")}.`);
       Object.entries(d.cas).forEach(([z, c]) => test(c.gueris + c.deces <= c.cas, "Valeurs impossibles", "Guéris et décès dépassent les cas", z, `Guéris (${c.gueris}) et décès (${c.deces}) dépassent les cas (${c.cas}).`));
       const p = avant(r.date); if (p) Object.entries(d.cas).forEach(([z, c]) => { const q = casZ(p, z); [["cas", "cas"], ["gueris", "guéris"], ["deces", "décès"]].forEach(([k, x]) => test(c[k] >= q[k], BA, `Cumul des ${x} en baisse`, z, `Le cumul des ${x} passe de ${q[k]} (${jd(p.date)}) à ${c[k]}.`)); }); }
+    casDuJour(r).ecarts.forEach(e => test(false, "Nouveaux cas", "Nouveaux cas annoncés et cumul de la zone", e.z, `${nf(e.a)} nouveau(x) cas annoncé(s), mais le cumul change de ${e.b > 0 ? "+" : ""}${nf(e.b)}.`));
     if (ap.vivants != null) egal(ap.vivants + ap.deces, ap.cumul, TX, "Aperçu : vivants + décès et cumul", "", `Vivants (${ap.vivants}) + décès (${ap.deces}) = ${ap.vivants + ap.deces}, mais cumul = ${ap.cumul}.`);
     if (ap.agentsTotal && Object.keys(ap.agents || {}).length) { const s = som(Object.values(ap.agents), a => a.cas); egal(s, ap.agentsTotal, TX, "Agents de santé : total et somme des zones", "", `Agents de santé : total affiché ${ap.agentsTotal}, somme des zones ${s}.`); }
     if (d.alertes) { const x = Object.entries(d.alertes).filter(y => y[1]), T = k => som(x, y => y[1][k]), t = d.alertesTot || {};

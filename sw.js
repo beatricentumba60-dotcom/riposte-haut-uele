@@ -1,6 +1,6 @@
 /* Fonctionnement hors connexion. À chaque nouvelle mise en ligne, changez VERSION ici et ?v= dans index.html. */
-const VERSION = "riposte-v3";
-const FICHIERS = ["./","index.html","style.css","config.js","lecture.js","carte.js","base.js","graphiques.js","qualite.js","piliers.js","rapports.js","app.js","fflate.js","supabase.js","manifest.webmanifest","icon-192.png","inter-latin-400-normal.woff2","inter-latin-500-normal.woff2","inter-latin-600-normal.woff2","sora-latin-600-normal.woff2"];
+const VERSION = "riposte-v4";
+const FICHIERS = ["./","index.html","style.css","config.js","lecture.js","carte.js","base.js","graphiques.js","qualite.js","piliers.js","rapports.js","jour.js","app.js","fflate.js","supabase.js","manifest.webmanifest","icon-192.png","inter-latin-400-normal.woff2","inter-latin-500-normal.woff2","inter-latin-600-normal.woff2","sora-latin-600-normal.woff2"];
 self.addEventListener("install", e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FICHIERS.map(f => new Request(f, {cache:"reload"})))).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("riposte-") && x !== VERSION).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", e => {

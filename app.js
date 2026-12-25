@@ -1,7 +1,7 @@
 /* Tableau de bord : filtres, indicateurs, pages et importation */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const cap = z => z.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
-const ONG = [["vue", "Vue d'ensemble"], ["alertes", "Alertes"], ["contacts", "Contacts"], ["cas", "Cas confirmés"], ["pech", "Prise en charge"], ["terrain", "Terrain et aires"], ["rapports", "Rapports complets"], ["qualite", "Qualité"], ["donnees", "Données"]];
+const ONG = [["vue", "Vue d'ensemble"], ["jour", "Du jour, par zone"], ["alertes", "Alertes"], ["contacts", "Contacts"], ["cas", "Cas confirmés"], ["pech", "Prise en charge"], ["terrain", "Terrain et aires"], ["rapports", "Rapports complets"], ["qualite", "Qualité"], ["donnees", "Données"]];
 const APERCU = !!window.APERCU;
 const C1 = "var(--c1)", C2 = "var(--c2)", C3 = "var(--c3)", GR = "var(--gris)";
 const REPERE = 90; // repère de suivi des contacts, en %
@@ -17,6 +17,7 @@ function charger(){
   const d = Base.tous(), par = t => d.filter(x => x.id.startsWith(t + "|") && x.data).map(x => x.data).sort((a, b) => a.date < b.date ? -1 : 1);
   surv = par("surv"); pech = par("pech"); asDocs = par("as");
   aires = ((d.find(x => x.id === "aires") || {}).data || {aires:AIRES0}).aires;
+  surv.forEach(r => { delete r._cj; }); // répartition recalculée : un rapport antérieur a pu être ajouté
   serie = {}; surv.forEach(r => Object.entries(r.data.serie || {}).forEach(([k, v]) => serie[k] = {...serie[k], ...v})); // le rapport le plus récent prime
   const pd = (d.find(x => x.id === "piliers") || {}).data || {}; regles = pd.regles || [];
   piliers = (pd.piliers || []).map(p => ({...p, reps:par(p.id)}));
@@ -46,11 +47,11 @@ const taux = l => { const a = som(l, x => x.suivre); return a ? som(l, x => x.vu
 const casZ = (r, z) => (r.data.cas || {})[z] || {cas:0, gueris:0, deces:0};
 const sCas = (r, k) => som(zones(), z => casZ(r, z)[k]);
 const avant = d => der(surv.filter(r => r.date < d && r.data.cas));
-// Nouveaux cas : chiffre du rapport pour la province, différence de cumul pour une zone
+// Nouveaux cas : chiffre du rapport pour la province, répartition calculée (jour.js) pour une zone
 function nouveaux(d){
   const r = surv.find(x => x.date === d);
   if (!F.zs) return r && r.data.apercu && r.data.apercu.nouveaux != null ? r.data.apercu.nouveaux : serie[d] ? serie[d].cas ?? null : null;
-  const p = avant(d); return r && r.data.cas && p ? casZ(r, F.zs).cas - casZ(p, F.zs).cas : null;
+  if (!r) return null; const c = casDuJour(r); return c.par ? c.par[F.zs] : null;
 }
 function alertesJour(d){ const r = surv.find(x => x.date === d); if (r && r.data.alertes) return sA(r, "total"); return !F.zs && serie[d] ? serie[d].alertes ?? null : null; }
 const ctes = () => CTES.filter(c => !F.zs || (CTE_ZS[c] || c) === F.zs);
@@ -99,16 +100,16 @@ function vVue(){
   const hC = H ? sP(H, "hospC") : null, hS = H ? sP(H, "hospS") : null, un = J.length === 1;
   const titre = L ? `Au ${jl(L.date)} : ${nf(cas)} cas confirmés, ${ncT === 0 ? "aucun nouveau cas" : ncT == null ? "nouveaux cas non connus" : `${ncT} nouveau${ncT > 1 ? "x" : ""}`} ${un ? "ce jour" : "sur la période"}` : `Prise en charge au ${jl(H.date)}`;
   const rows = ZONES.filter(z => !F.zs || z === F.zs).map(z => { const c = L ? casZ(L, z) : {}, a = S.map(r => (r.data.alertes || {})[z]).filter(Boolean), x = dernierContact(z), h = INDIC.hosp[1](z);
-    return {zs:z, k:c.cas || 0, c:[`<b>${cap(z)}</b>`, nf(c.cas), nf(c.gueris), nf(c.deces), c.cas ? pct(c.deces / c.cas * 100) : "—", a.length ? nf(som(a, y => y.total)) : "ND", a.length ? nf(som(a, y => y.val)) : "ND", x ? etTaux(x.r.vus / x.r.suivre * 100) + (x.d !== L.date ? ` <span class="mu pt-s">le ${jd(x.d)}</span>` : "") : "—", h == null ? "—" : nf(h), `${a.length}/${S.length}`]}; }).sort((a, b) => b.k - a.k);
+    return {zs:z, k:c.cas || 0, c:[`<b>${cap(z)}</b>`, nf(c.cas), (v => v == null ? "ND" : v ? `<b>${v > 0 ? "+" : ""}${nf(v)}</b>` : "0")((l => l.length ? som(l, y => y) : null)(S.map(r => casDuJour(r).par).filter(Boolean).map(p => p[z]))), nf(c.gueris), nf(c.deces), c.cas ? pct(c.deces / c.cas * 100) : "—", a.length ? nf(som(a, y => y.total)) : "ND", a.length ? nf(som(a, y => y.val)) : "ND", x ? etTaux(x.r.vus / x.r.suivre * 100) + (x.d !== L.date ? ` <span class="mu pt-s">le ${jd(x.d)}</span>` : "") : "—", h == null ? "—" : nf(h), `${a.length}/${S.length}`]}; }).sort((a, b) => b.k - a.k);
   return `<div class="tete"><h1>${titre}</h1><p class="mu">${lieu()}. ${L ? `${nA} zones sur 13 ont envoyé leurs alertes le ${jd(L.date)}${prev && prev.data.alertes ? `, contre ${ZONES.filter(z => prev.data.alertes[z]).length} le ${jd(prev.date)}` : ""} : une baisse peut venir de rapports manquants.` : ""}</p></div>${noteAire()}
-  <div class="kpis">${kpi("Nouveaux cas confirmés", nf(ncT), F.zs ? (i => i < 0 ? "pas de rapport antérieur" : `variation du cumul depuis le ${jd(avant(J[i]).date)}`)(nc.findIndex(v => v != null)) : un ? "ce jour" : `sur ${J.length} jours`)}
+  <div class="kpis">${kpi("Nouveaux cas confirmés", nf(ncT), F.zs ? `sur ${nc.filter(v => v != null).length} rapport(s)` : un ? "ce jour" : `sur ${J.length} jours`)}
   ${kpi("Alertes", nf(alT), L ? `${jd(L.date)} : ${nf(sA(L, "total"))}${prev ? ` (${jd(prev.date)} : ${nf(sA(prev, "total"))})` : ""}` : "")}
   ${kpi("Suspects validés", suspects.length ? nf(som(suspects, x => x)) : "ND", L ? `${jd(L.date)} : ${nf(sA(L, "val"))}, dont ${nf(sA(L, "transf"))} transférés` : "")}
   ${kpi("Contacts vus", pct(tC), F.zs ? (dc ? `${nf(dc.r.vus)} sur ${nf(dc.r.suivre)}, le ${jd(dc.d)}` : "") : `${nf(som(C, x => x.vus))} sur ${nf(som(C, x => x.suivre))} ; ${C.length} zones sur 6`)}
   ${kpi("Malades hospitalisés", H ? nf((hC || 0) + (hS || 0)) : "ND", H ? `${nf(hC)} confirmés, ${nf(hS)} suspects, le ${jd(H.date)}` : "")}
   ${kpi("Décès (cumul)", nf(dec), cas ? `létalité ${pct(dec / cas * 100)}${!F.zs && L.data.apercu && L.data.apercu.deces != null && L.data.apercu.deces !== dec ? ` ; l'aperçu du rapport indique ${nf(L.data.apercu.deces)}` : ""}` : "")}</div>
   <div class="g2 g53">${vCarte()}<div style="display:grid;gap:16px;align-content:start">${gAlertes()}${carte("Points saillants", L ? `Rapport de surveillance du ${jd(L.date)}` : "", L ? liste(L.data.points) + btComplet("surv", L.date) : "")}</div></div>
-  ${carte("Situation par zone de santé", `Cumuls au ${L ? jd(L.date) : "—"} ; alertes et suspects sur la période. Touchez une ligne pour filtrer.`, tab(["Zone", "Cas", "Guéris", "Décès", "Létalité", "Alertes", "Suspects validés", "Contacts vus", "Hospitalisés", "Rapports reçus"], rows))}`;
+  ${carte("Situation par zone de santé", `Cumuls au ${L ? jd(L.date) : "—"} ; nouveaux cas, alertes et suspects sur la période. Pour une seule journée : <a href="#jour">Du jour, par zone</a>. Touchez une ligne pour filtrer.`, tab(["Zone", "Cas", "Nouveaux cas", "Guéris", "Décès", "Létalité", "Alertes", "Suspects validés", "Contacts vus", "Hospitalisés", "Rapports reçus"], rows))}`;
 }
 function gAlertes(){
   const J = jours(), v = J.map(alertesJour), note = J.map(d => { const r = surv.find(x => x.date === d); return r && r.data.alertes ? `${ZONES.filter(z => r.data.alertes[z]).length} zones sur 13 ont rapporté` : serie[d] ? "Chiffre repris de la courbe des rapports" : ""; });
@@ -263,7 +264,7 @@ function exportCsv(){
 }
 
 /* ---------- cadre général ---------- */
-const PAGES = {vue:vVue, alertes:vAlertes, contacts:vContacts, cas:vCas, pech:vPech, terrain:vTerrain, rapports:vRapports, qualite:vQualite, donnees:vDonnees};
+const PAGES = {vue:vVue, jour:vJour, alertes:vAlertes, contacts:vContacts, cas:vCas, pech:vPech, terrain:vTerrain, rapports:vRapports, qualite:vQualite, donnees:vDonnees};
 const page = () => { const h = location.hash.slice(1); return PAGES[h] || piliers.some(p => p.id === h) ? h : "vue"; };
 let msgT; function msg(t, d = 3500){ let m = $(".msg"); if (!m) m = document.body.appendChild(Object.assign(document.createElement("div"), {className:"msg"})); m.setAttribute("role", "status"); m.textContent = t; clearTimeout(msgT); msgT = setTimeout(() => m.remove(), d); }
 function filtres(){
@@ -278,7 +279,7 @@ let derniere;
 function rendre(){
   const p = page(); dessins = [];
   if (F.as && !aires.some(a => a.nom === F.as && (!F.zs || !a.zs || a.zs === F.zs))) F.as = "";
-  $("#nav").innerHTML = [...ONG.slice(0, 5), ...piliers.map(p => [p.id, esc(p.nom)]), ...ONG.slice(5)].map(([k, l]) => `<a href="#${k}" ${k === p ? 'aria-current="page"' : ""}>${l}</a>`).join("");
+  $("#nav").innerHTML = [...ONG.slice(0, 6), ...piliers.map(p => [p.id, esc(p.nom)]), ...ONG.slice(6)].map(([k, l]) => `<a href="#${k}" ${k === p ? 'aria-current="page"' : ""}>${l}</a>`).join("");
   if (p !== derniere) { derniere = p; const c = $("#nav [aria-current]"), n = $("#nav"); n.scrollLeft = c.offsetLeft - n.offsetLeft - 60; }
   const vd = !tousRapports().length; $("#filtres").hidden = vd; $("#bt-import").hidden = !Base.peutEcrire();
   $("#etat").textContent = vd ? "Aucune donnée importée" : `Dernier rapport : ${jl(fin())}${Base.attente() ? " · en attente de partage" : Base.partage && !navigator.onLine ? " · hors connexion" : ""}`;
@@ -293,7 +294,7 @@ addEventListener("hashchange", () => { if ($("#nav").children.length) { rendre()
 const ecrireAires = async l => { try { await Base.ecrire([{id:"aires", data:{aires:l}}]); } catch (e) { msg(e.message); } charger(); rendre(); };
 document.addEventListener("click", async e => {
   const t = e.target, q = s => t.closest(s); let x;
-  if (await clicPiliers(t, q) || await clicRapports(t, q)) return;
+  if (clicJour(q) || await clicPiliers(t, q) || await clicRapports(t, q)) return;
   if (t.id === "bt-import" || q("[data-import]")) { ciblePilier = null; $("#fichiers").click(); }
   else if (t.id === "f-raz") { F.zs = F.as = ""; rendre(); }
   else if ((x = q("[data-as]"))) { F.as = x.dataset.as; if (x.dataset.asz) F.zs = x.dataset.asz; rendre(); scrollTo(0, 0); }
@@ -312,7 +313,7 @@ document.addEventListener("submit", e => { if (soumetPiliers(e) || soumetRapport
 document.addEventListener("change", async e => {
   const t = e.target, v = t.value;
   if (t.id === "fichiers") { const f = [...t.files]; t.value = ""; if (f.length) importer(f, ciblePilier); return; }
-  if (changeRapports(t, v) || await changePiliers(t, v)) return;
+  if (changeJour(t, v) || changeRapports(t, v) || await changePiliers(t, v)) return;
   if (t.dataset.role) { try { await Base.changerRole(t.dataset.role, v); msg("Rôle modifié"); } catch (er) { msg(er.message); } rendre(); return; }
   if (t.id === "f-zs") { F.zs = v; F.as = ""; } else if (t.id === "f-as") { F.as = v; const a = aires.find(x => x.nom === v); if (a && a.zs) F.zs = a.zs; }
   else if (t.id === "f-per") { if (v === "perso") [F.de, F.a] = periode(); F.per = v; } else if (t.id === "f-de" && v) F.de = v; else if (t.id === "f-a" && v) F.a = v; else if (t.id === "f-carte") F.carte = v; else return;

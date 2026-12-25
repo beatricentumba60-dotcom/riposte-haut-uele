@@ -24,7 +24,7 @@ const G = (() => {
     el.innerHTML = `<svg width="${w}" height="${h}" role="img" aria-label="${esc(o.titre || "")}">${s}</svg>`;
   }
   function colonnes(el, o){
-    const w = el.clientWidth, h = o.h || 220, L = 34, R = 6, T = 18, B = 26, n = o.xs.length, max = nice(Math.max(1, ...o.v.map(x => x || 0))), slot = (w - L - R) / n, bw = Math.min(24, slot - 2), pas = Math.ceil(26 / slot), Y = v => T + (h - T - B) * (1 - v / max), mx = Math.max(...o.v.map(x => x || 0));
+    const w = el.clientWidth, h = o.h || 220, L = 34, R = 6, T = 18, B = 26, n = o.xs.length, max = nice(Math.max(1, ...o.v.map(x => x || 0))), slot = (w - L - R) / n, bw = Math.min(24, slot - 2), pas = Math.ceil((Math.max(...o.xs.map(x => String(x).length)) > 4 ? 38 : 26) / slot), Y = v => T + (h - T - B) * (1 - v / max), mx = Math.max(...o.v.map(x => x || 0));
     let s = cadre(w, h, L, R, T, B, max, nf);
     o.v.forEach((v, i) => { const x = L + slot * i + (slot - bw) / 2, y = Y(v || 0), hh = h - B - y, r = Math.min(4, hh, bw / 2);
       if (v) s += `<path d="M${x} ${h - B}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + bw - r}Q${x + bw} ${y} ${x + bw} ${y + r}V${h - B}Z" fill="${o.c}"/>`;

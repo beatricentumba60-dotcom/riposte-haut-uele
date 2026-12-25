@@ -1,7 +1,7 @@
 /* Tableau de bord : filtres, indicateurs, pages et importation */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const cap = z => z.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase());
-const ONG = [["vue", "Vue d'ensemble"], ["alertes", "Alertes"], ["contacts", "Contacts"], ["cas", "Cas confirmés"], ["pech", "Prise en charge"], ["terrain", "Terrain et aires"], ["qualite", "Qualité"], ["donnees", "Données"]];
+const ONG = [["vue", "Vue d'ensemble"], ["alertes", "Alertes"], ["contacts", "Contacts"], ["cas", "Cas confirmés"], ["pech", "Prise en charge"], ["terrain", "Terrain et aires"], ["rapports", "Rapports complets"], ["qualite", "Qualité"], ["donnees", "Données"]];
 const APERCU = !!window.APERCU;
 const C1 = "var(--c1)", C2 = "var(--c2)", C3 = "var(--c3)", GR = "var(--gris)";
 const REPERE = 90; // repère de suivi des contacts, en %
@@ -107,7 +107,7 @@ function vVue(){
   ${kpi("Contacts vus", pct(tC), F.zs ? (dc ? `${nf(dc.r.vus)} sur ${nf(dc.r.suivre)}, le ${jd(dc.d)}` : "") : `${nf(som(C, x => x.vus))} sur ${nf(som(C, x => x.suivre))} ; ${C.length} zones sur 6`)}
   ${kpi("Malades hospitalisés", H ? nf((hC || 0) + (hS || 0)) : "ND", H ? `${nf(hC)} confirmés, ${nf(hS)} suspects, le ${jd(H.date)}` : "")}
   ${kpi("Décès (cumul)", nf(dec), cas ? `létalité ${pct(dec / cas * 100)}${!F.zs && L.data.apercu && L.data.apercu.deces != null && L.data.apercu.deces !== dec ? ` ; l'aperçu du rapport indique ${nf(L.data.apercu.deces)}` : ""}` : "")}</div>
-  <div class="g2 g53">${vCarte()}<div style="display:grid;gap:16px;align-content:start">${gAlertes()}${carte("Points saillants", L ? `Rapport de surveillance du ${jd(L.date)}` : "", L ? liste(L.data.points) : "")}</div></div>
+  <div class="g2 g53">${vCarte()}<div style="display:grid;gap:16px;align-content:start">${gAlertes()}${carte("Points saillants", L ? `Rapport de surveillance du ${jd(L.date)}` : "", L ? liste(L.data.points) + btComplet("surv", L.date) : "")}</div></div>
   ${carte("Situation par zone de santé", `Cumuls au ${L ? jd(L.date) : "—"} ; alertes et suspects sur la période. Touchez une ligne pour filtrer.`, tab(["Zone", "Cas", "Guéris", "Décès", "Létalité", "Alertes", "Suspects validés", "Contacts vus", "Hospitalisés", "Rapports reçus"], rows))}`;
 }
 function gAlertes(){
@@ -174,8 +174,8 @@ function vPech(){
   <div class="g2">${J.length > 1 ? carte("Malades hospitalisés par jour", lieu(), G.legende([["Confirmés", C1], ["Suspects", C2]]) + graph(el => G.lignes(el, {xs:J, series:[{nom:"Confirmés", c:C1, v:J.map(d => { const r = P.find(y => y.date === d); return r ? sP(r, "hospC") : null; })}, {nom:"Suspects", c:C2, v:J.map(d => { const r = P.find(y => y.date === d); return r ? sP(r, "hospS") : null; })}], sansBout:true, titre:"Hospitalisés par jour"})) + G.table(["Jour", "Confirmés", "Suspects"], P.map(r => [jd(r.date), nf(sP(r, "hospC")), nf(sP(r, "hospS"))]))) : ""}
   ${carte("Gravité des malades hospitalisés", `Le ${jd(H.date)}`, G.legende([["Confirmés", C1], ["Suspects", C2]]) + G.barres(grav.map(([k, l]) => ({nom:l, segs:[{v:v(k + "C"), c:C1}, {v:v(k + "S"), c:C2}], txt:nf((v(k + "C") || 0) + (v(k + "S") || 0)), tip:`${l}\nConfirmés : ${nf(v(k + "C"))}\nSuspects : ${nf(v(k + "S"))}`})), gm) + `<p class="mu pt-s">Parmi les hospitalisés : ${nf((v("u5C") || 0) + (v("u5S") || 0))} enfants de moins de 5 ans, ${nf((v("feC") || 0) + (v("feS") || 0))} femmes enceintes, ${nf((v("faC") || 0) + (v("faS") || 0))} femmes allaitantes.</p>`)}</div>
   ${carte("Situation par centre de traitement", `Hospitalisés et cumuls au ${jd(H.date)} ; mouvements sur la période`, tab(["Centre", "Lits confirmés occupés", "Lits suspects occupés", "Admissions", "Guéris", "Décès de confirmés", "Non-cas", "Cumul confirmés", "Cumul suspects", "Cumul guéris", "Cumul décès"], cs.map(c => ({zs:CTE_ZS[c] || c, c:[`<b>${nomCte(c)}</b>`, `${nf(x(c, "hospC"))}/${nf(x(c, "litsC"))}`, `${nf(x(c, "hospS"))}/${nf(x(c, "litsS"))}`, nf(som(P, r => (r.data.cte[c].admC || 0) + (r.data.cte[c].admS || 0))), ...["gueris", "decC", "nonCas"].map(k => nf(som(P, r => r.data.cte[c][k]))), ...["cumC", "cumS", "cumG", "cumD"].map(k => nf(x(c, k)))]})), cs.length > 1 ? ["Total", `${nf(v("hospC"))}/${nf(v("litsC"))}`, `${nf(v("hospS"))}/${nf(v("litsS"))}`, nf(t("admC") + t("admS")), nf(t("gueris")), nf(t("decC")), nf(t("nonCas")), ...["cumC", "cumS", "cumG", "cumD"].map(k => nf(v(k)))] : null))}
-  <div class="g2">${carte("Repas chauds et ambulances", `Repas du ${jd(H.date)} ; courses sur la période`, `<ul class="l"><li>Repas : ${nf(som(cs, c => (rep[c] || {}).patients))} malades, ${nf(som(cs, c => (rep[c] || {}).accomp))} accompagnants et ${nf(som(cs, c => (rep[c] || {}).ppl))} membres du personnel.</li><li>Ambulances : ${nf(som(aS, a => a.courses))} courses et ${nf(som(aS, a => a.patients))} malades transportés.</li></ul>`)}${carte("Points saillants et défis", `Rapport du ${jd(H.date)}`, liste([...H.data.points, ...H.data.defis]))}</div>
-  <p class="mu pt-s">Les fiches cliniques individuelles (« état critique ») ne sont jamais importées, pour protéger les malades.</p>`;
+  <div class="g2">${carte("Repas chauds et ambulances", `Repas du ${jd(H.date)} ; courses sur la période`, `<ul class="l"><li>Repas : ${nf(som(cs, c => (rep[c] || {}).patients))} malades, ${nf(som(cs, c => (rep[c] || {}).accomp))} accompagnants et ${nf(som(cs, c => (rep[c] || {}).ppl))} membres du personnel.</li><li>Ambulances : ${nf(som(aS, a => a.courses))} courses et ${nf(som(aS, a => a.patients))} malades transportés.</li></ul>`)}${carte("Points saillants et défis", `Rapport du ${jd(H.date)}`, liste([...H.data.points, ...H.data.defis]) + btComplet("pech", H.date))}</div>
+  <p class="mu pt-s">Les fiches cliniques individuelles (« état critique ») n'entrent dans aucun chiffre. Elles sont masquées dans les rapports complets, sauf si vous l'autorisez dans <a href="#donnees">Données</a>.</p>`;
 }
 
 /* ---------- page : terrain et aires de santé ---------- */
@@ -212,6 +212,7 @@ function vDonnees(){
   ${manque.length ? vide(`<b>Rapports manquants :</b> ${esc(manque.slice(-12).join(", "))}.`) : ""}
   ${dates.length ? `<div class="info">Complétude, anomalies et cohérence entre piliers : voir l'onglet <a href="#qualite">Qualité</a>.</div>` : ""}
   ${cartePiliers(ed)}
+  ${ed ? carte("Contenu complet des rapports", "", `<label class="rang" style="flex-wrap:nowrap"><input type="checkbox" id="c-clin" ${clinOk() ? "checked" : ""} style="width:20px;height:20px;flex:none"><span>Conserver aussi les fiches cliniques individuelles (« état critique ») dans <b>Rapports complets</b>, pour les prochaines importations</span></label><p class="mu pt-s">Désactivé au départ : ces fiches décrivent l'âge, le sexe et l'état d'un malade. Si vous partagez les données avec une équipe, tous ses membres pourront les lire.</p>`) : ""}
   <div class="g2">${carte("Rapports importés", "Réimporter un rapport remplace la version précédente", tout.length ? `<div class="tw" style="max-height:380px;overflow:auto"><table><tbody>${tout.map(r => `<tr><td>${jd(r.date)}/${r.date.slice(0, 4)}</td><td>${esc(nomType(r.type))}</td><td>${ed ? `<button class="b s d" data-suppr="${esc(r.id)}">Supprimer</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<p class="mu">Aucun rapport.</p>`)}
   ${carte("Aires de santé", `${aires.length} aires enregistrées. Elles servent au filtre et à la recherche dans les textes.`, `${pr.length && ed ? `<div class="info">Aires repérées dans les textes, à confirmer :<div class="rang" style="margin-top:6px">${pr.map(a => `<button class="b s" data-aj="${esc(a.zs + "|" + a.nom)}">+ ${esc(a.nom)}${a.zs ? ` (${cap(a.zs)})` : ""}</button>`).join("")}</div></div>` : ""}
     ${ed ? `<form class="rang" id="f-aire"><select class="ch-in" id="a-zs" style="width:auto" aria-label="Zone">${ZONES.map(z => `<option value="${z}">${cap(z)}</option>`).join("")}</select><input class="ch-in" id="a-nom" placeholder="Nom de l'aire" aria-label="Nom de l'aire" style="flex:1 1 130px;width:auto"><button class="b">Ajouter</button></form>` : ""}
@@ -228,7 +229,7 @@ async function importer(files, cible){
       const u8 = new Uint8Array(await f.arrayBuffer());
       if (/\.json$/i.test(f.name)){
         const j = JSON.parse(fflate.strFromU8(u8)); if (j.app !== "riposte-haut-uele" || !Array.isArray(j.docs)) throw new Error("Ce fichier n'est pas une sauvegarde de l'application.");
-        j.docs.forEach(d => { if (/^(surv|pech|as|p_[a-z0-9]+)\|\d{4}-\d{2}-\d{2}$|^(aires|piliers)$/.test(d.id) && d.data) { docs.push({id:d.id, data:d.data}); if (d.id === "aires") { nd = d.data.aires; } else if (d.id.startsWith("as|")) asMap[d.data.date] = d.data.rows; } }); journal.push({k:"ok", t:`${f.name} : ${j.docs.length} éléments restaurés`});
+        j.docs.forEach(d => { if (/^(pg\|)?(surv|pech|as|p_[a-z0-9]+)\|\d{4}-\d{2}-\d{2}$|^img\|[a-z0-9]+$|^(aires|piliers)$/.test(d.id) && d.data) { docs.push({id:d.id, data:d.data}); if (d.id === "aires") { nd = d.data.aires; } else if (d.id.startsWith("as|")) asMap[d.data.date] = d.data.rows; } }); journal.push({k:"ok", t:`${f.name} : ${j.docs.filter(d => !/^(pg|img)\|/.test(d.id)).length} éléments restaurés${j.docs.some(d => d.id.startsWith("pg|")) ? ", avec le contenu complet des rapports" : ""}`});
       } else if (cible && /\.(csv|xlsx|txt)$/i.test(f.name)){
         const {jours, rejets} = Lecture.lireTableau(u8, f.name); if (!jours.length) throw new Error("Aucune ligne valable.");
         jours.forEach(({date, data}) => { const old = docs.find(d => d.id === `${cible}|${date}`) || Base.tous().find(d => d.id === `${cible}|${date}`), o = old && old.data && old.data.data; if (o) { ["points", "activites", "defis", "solutions"].forEach(k => data[k] = o[k] || []); } docs.push({id:`${cible}|${date}`, data:{id:`${cible}|${date}`, type:cible, date, fichier:f.name, avis:[], data}}); });
@@ -239,8 +240,9 @@ async function importer(files, cible){
         const touche = new Set(); lignes.forEach(({chiffres, date, ...r}) => { if (!nd.some(a => a.zs === r.zs && Lecture.up(a.nom) === Lecture.up(r.as))) { nd = nd.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(r.as)).concat({zs:r.zs, nom:r.as}); ndChange = true; } if (chiffres) { asMap[date] = (asMap[date] || []).filter(x => !(x.zs === r.zs && Lecture.up(x.as) === Lecture.up(r.as))).concat(r); touche.add(date); } });
         touche.forEach(d => docs.push({id:"as|" + d, data:{date:d, rows:asMap[d]}})); journal.push({k:rejets.length ? "wa" : "ok", t:`${f.name} : ${lignes.length} lignes par aire de santé${rejets.length ? ` ; lignes ignorées : ${rejets.slice(0, 15).join(", ")} (zone, aire ou date non reconnue)` : ""}`});
       } else if (/\.pptx$/i.test(f.name)){
-        const r = Lecture.lire(u8, f.name, piliers), rem = Base.tous().some(d => d.id === r.id) || docs.some(d => d.id === r.id); docs.push({id:r.id, data:r});
-        journal.push({k:r.avis.length ? "wa" : "ok", t:`${nomType(r.type)} du ${jd(r.date)}/${r.date.slice(0, 4)}${rem ? " (remplace la version précédente)" : ""}${r.data.cliniqueIgnoree ? " ; fiche clinique individuelle ignorée" : ""}${r.avis.length ? " : " + r.avis.join(" ") : ""}`});
+        const {r, complet} = Lecture.lire(u8, f.name, piliers, clinOk()), rem = Base.tous().some(d => d.id === r.id) || docs.some(d => d.id === r.id); docs.push({id:r.id, data:r}, {id:"pg|" + r.id, data:{pages:complet.pages, images:complet.images.map(x => x.h)}});
+        for (const im of complet.images) if (!Base.existe("img|" + im.h) && !docs.some(d => d.id === "img|" + im.h)) { const u = await convertirImage(im); if (u) docs.push({id:"img|" + im.h, data:u}); }
+        journal.push({k:r.avis.length ? "wa" : "ok", t:`${nomType(r.type)} du ${jd(r.date)}/${r.date.slice(0, 4)}${rem ? " (remplace la version précédente)" : ""}${r.data.cliniqueIgnoree ? ` ; fiche clinique individuelle ${clinOk() ? "conservée dans le rapport complet" : "masquée"}` : ""}${r.avis.length ? " : " + r.avis.join(" ") : ""}`});
       } else throw new Error(/\.ppt$/i.test(f.name) ? "Ancien format .ppt : enregistrez le fichier en .pptx." : "Format non pris en charge.");
     } catch (e) { if (e.pilier) attentePilier.push(f); journal.push({k:"ko", t:`${f.name} : ${e.message}`, p:e.pilier}); }
   }
@@ -261,7 +263,7 @@ function exportCsv(){
 }
 
 /* ---------- cadre général ---------- */
-const PAGES = {vue:vVue, alertes:vAlertes, contacts:vContacts, cas:vCas, pech:vPech, terrain:vTerrain, qualite:vQualite, donnees:vDonnees};
+const PAGES = {vue:vVue, alertes:vAlertes, contacts:vContacts, cas:vCas, pech:vPech, terrain:vTerrain, rapports:vRapports, qualite:vQualite, donnees:vDonnees};
 const page = () => { const h = location.hash.slice(1); return PAGES[h] || piliers.some(p => p.id === h) ? h : "vue"; };
 let msgT; function msg(t, d = 3500){ let m = $(".msg"); if (!m) m = document.body.appendChild(Object.assign(document.createElement("div"), {className:"msg"})); m.setAttribute("role", "status"); m.textContent = t; clearTimeout(msgT); msgT = setTimeout(() => m.remove(), d); }
 function filtres(){
@@ -283,7 +285,7 @@ function rendre(){
   if (!vd) filtres();
   if (vd && p !== "donnees") $("#main").innerHTML = `<div class="tete"><h1>Commencez par importer vos rapports</h1><p class="mu">Sélectionnez en une fois tous les rapports quotidiens déjà disponibles. Le tableau de bord se remplit aussitôt.</p></div>${Base.peutEcrire() ? depot() : vide("Aucun rapport n'a encore été partagé.")}`;
   else $("#main").innerHTML = PAGES[p] ? PAGES[p]() : vPilier(piliers.find(x => x.id === p));
-  dessiner(); try { localStorage.setItem("riposte-filtres", JSON.stringify(F)); } catch {}
+  dessiner(); if (p === "rapports" && !vd) ouvrirRapport(); try { localStorage.setItem("riposte-filtres", JSON.stringify(F)); } catch {}
 }
 const dessiner = () => $$("[data-g]").forEach(e => dessins[+e.dataset.g](e));
 let larg = innerWidth; addEventListener("resize", () => { if (innerWidth !== larg) { larg = innerWidth; dessiner(); } });
@@ -291,26 +293,26 @@ addEventListener("hashchange", () => { if ($("#nav").children.length) { rendre()
 const ecrireAires = async l => { try { await Base.ecrire([{id:"aires", data:{aires:l}}]); } catch (e) { msg(e.message); } charger(); rendre(); };
 document.addEventListener("click", async e => {
   const t = e.target, q = s => t.closest(s); let x;
-  if (await clicPiliers(t, q)) return;
+  if (await clicPiliers(t, q) || await clicRapports(t, q)) return;
   if (t.id === "bt-import" || q("[data-import]")) { ciblePilier = null; $("#fichiers").click(); }
   else if (t.id === "f-raz") { F.zs = F.as = ""; rendre(); }
   else if ((x = q("[data-as]"))) { F.as = x.dataset.as; if (x.dataset.asz) F.zs = x.dataset.asz; rendre(); scrollTo(0, 0); }
   else if ((x = q("[data-zs]"))) { F.zs = F.zs === x.dataset.zs ? "" : x.dataset.zs; F.as = ""; rendre(); }
-  else if ((x = q("[data-suppr]"))) { if (x.dataset.ok) { try { await Base.ecrire([{id:x.dataset.suppr, data:null, supprime:true}]); } catch (er) { msg(er.message); } charger(); rendre(); } else { x.dataset.ok = 1; x.textContent = "Confirmer"; } }
+  else if ((x = q("[data-suppr]"))) { if (x.dataset.ok) { try { await supprimerRapports([x.dataset.suppr]); } catch (er) { msg(er.message); } charger(); rendre(); } else { x.dataset.ok = 1; x.textContent = "Confirmer"; } }
   else if ((x = q("[data-aj]"))) { const [zs, nom] = x.dataset.aj.split("|"); ecrireAires([...aires, {zs, nom}]); }
   else if ((x = q("[data-ra]"))) ecrireAires(aires.filter(a => a.zs + "|" + a.nom !== x.dataset.ra));
-  else if (t.id === "x-save") telecharger(`sauvegarde_riposte_${fin() || "vide"}.json`, JSON.stringify({app:"riposte-haut-uele", docs:Base.tous().map(d => ({id:d.id, data:d.data}))}), "application/json");
+  else if (t.id === "x-save") sauvegarder();
   else if (t.id === "x-csv") exportCsv();
   else if (t.id === "x-mod") telecharger("modele_aires_de_sante.csv", csv([["date", "zone de sante", "aire de sante", "alertes", "suspects", "confirmes", "deces", "contacts a suivre", "contacts vus"], ...[...aires].filter(a => a.zs).sort((a, b) => a.zs.localeCompare(b.zs)).map(a => [fin() ? fin().split("-").reverse().join("/") : "", cap(a.zs), a.nom, "", "", "", "", "", ""])]), "text/csv");
   else if (t.id === "x-sync") Base.synchroniser().then(ok => msg(ok ? "Données à jour" : "Pas de connexion Internet")).catch(er => msg(er.message));
   else if (t.id === "x-out") { await Base.sortir(); location.reload(); }
   else if (t.id === "installer" && invite) { invite.prompt(); invite = null; t.hidden = true; }
 });
-document.addEventListener("submit", e => { if (soumetPiliers(e)) return; if (e.target.id !== "f-aire") return; e.preventDefault(); const nom = $("#a-nom").value.trim(), zs = $("#a-zs").value; if (nom && !aires.some(a => a.zs === zs && Lecture.up(a.nom) === Lecture.up(nom))) ecrireAires([...aires.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(nom)), {zs, nom}]); });
+document.addEventListener("submit", e => { if (soumetPiliers(e) || soumetRapports(e)) return; if (e.target.id !== "f-aire") return; e.preventDefault(); const nom = $("#a-nom").value.trim(), zs = $("#a-zs").value; if (nom && !aires.some(a => a.zs === zs && Lecture.up(a.nom) === Lecture.up(nom))) ecrireAires([...aires.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(nom)), {zs, nom}]); });
 document.addEventListener("change", async e => {
   const t = e.target, v = t.value;
   if (t.id === "fichiers") { const f = [...t.files]; t.value = ""; if (f.length) importer(f, ciblePilier); return; }
-  if (await changePiliers(t, v)) return;
+  if (changeRapports(t, v) || await changePiliers(t, v)) return;
   if (t.dataset.role) { try { await Base.changerRole(t.dataset.role, v); msg("Rôle modifié"); } catch (er) { msg(er.message); } rendre(); return; }
   if (t.id === "f-zs") { F.zs = v; F.as = ""; } else if (t.id === "f-as") { F.as = v; const a = aires.find(x => x.nom === v); if (a && a.zs) F.zs = a.zs; }
   else if (t.id === "f-per") { if (v === "perso") [F.de, F.a] = periode(); F.per = v; } else if (t.id === "f-de" && v) F.de = v; else if (t.id === "f-a" && v) F.a = v; else if (t.id === "f-carte") F.carte = v; else return;
@@ -330,5 +332,9 @@ async function demarrer(){
   charger(); rendre(); if (Base.partage) Base.synchroniser().catch(er => msg("Synchronisation impossible : " + er.message));
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
-if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !APERCU) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !APERCU) {
+  const deja = !!navigator.serviceWorker.controller; let neuf = false; // nouvelle version installée : on recharge une fois, si l'application vient de s'ouvrir
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (deja && !neuf && performance.now() < 20000 && !journal.length) { neuf = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
 demarrer();

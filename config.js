@@ -1,6 +1,7 @@
-/* Laissez ces deux lignes vides pour garder les données sur l'appareil seulement.
-   Remplissez-les pour que toute l'équipe voie les mêmes données (voir GUIDE.html, partie 3).
-   Utilisez uniquement la clé publique (anon / publishable), jamais la clé « service_role » ou « secret ». */
+/* Adresse du serveur de synchronisation (voir GUIDE.html, partie 2).
+   Tant que ces deux lignes sont vides, les données restent sur l'appareil et aucun code n'est demandé.
+   Utilisez uniquement la clé publique (« publishable » ou « anon »), jamais la clé « secret » ou « service_role ».
+   N'écrivez JAMAIS les codes d'accès dans ce fichier : il est visible par tout le monde. */
 window.TABLEAU_CONFIG = {
   supabaseUrl: "",
   supabaseKey: ""

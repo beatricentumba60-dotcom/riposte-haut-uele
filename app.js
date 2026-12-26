@@ -209,7 +209,7 @@ function vDonnees(){
   const ed = Base.peutEcrire(), tout = tousRapports().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.type < b.type ? 1 : -1), pr = proposees();
   const manque = dates.length ? (() => { const o = []; for (let d = dates[0]; d <= fin(); d = plus(d, 1)) { if (!surv.some(r => r.date === d)) o.push(`surveillance du ${jd(d)}`); if (!pech.some(r => r.date === d)) o.push(`prise en charge du ${jd(d)}`); piliers.forEach(p => { if (p.reps.length && d >= p.reps[0].date && !p.reps.some(r => r.date === d)) o.push(`${p.nom} du ${jd(d)}`); }); } return o; })() : [];
   return `<div class="tete"><h1>Données</h1><p class="mu">${surv.length} rapports de surveillance, ${pech.length} de prise en charge${piliers.map(p => `, ${p.reps.length} de ${esc(p.nom)}`).join("")}${dates.length ? `, du ${jd(dates[0])} au ${jd(fin())}` : ""}.</p></div>
-  ${ed ? depot() : vide("Votre compte permet la consultation. Seuls un importateur ou un administrateur ajoutent des rapports.")}
+  ${ed ? depot() : vide("Votre code permet de consulter les données. L'importation des rapports est réservée au code administrateur.")}
   ${manque.length ? vide(`<b>Rapports manquants :</b> ${esc(manque.slice(-12).join(", "))}.`) : ""}
   ${dates.length ? `<div class="info">Complétude, anomalies et cohérence entre piliers : voir l'onglet <a href="#qualite">Qualité</a>.</div>` : ""}
   ${cartePiliers(ed)}
@@ -218,8 +218,8 @@ function vDonnees(){
   ${carte("Aires de santé", `${aires.length} aires enregistrées. Elles servent au filtre et à la recherche dans les textes.`, `${pr.length && ed ? `<div class="info">Aires repérées dans les textes, à confirmer :<div class="rang" style="margin-top:6px">${pr.map(a => `<button class="b s" data-aj="${esc(a.zs + "|" + a.nom)}">+ ${esc(a.nom)}${a.zs ? ` (${cap(a.zs)})` : ""}</button>`).join("")}</div></div>` : ""}
     ${ed ? `<form class="rang" id="f-aire"><select class="ch-in" id="a-zs" style="width:auto" aria-label="Zone">${ZONES.map(z => `<option value="${z}">${cap(z)}</option>`).join("")}</select><input class="ch-in" id="a-nom" placeholder="Nom de l'aire" aria-label="Nom de l'aire" style="flex:1 1 130px;width:auto"><button class="b">Ajouter</button></form>` : ""}
     <div class="tw" style="max-height:300px;overflow:auto"><table><tbody>${[...aires].sort((a, b) => (a.zs || "").localeCompare(b.zs || "") || a.nom.localeCompare(b.nom)).map(a => `<tr><td>${a.zs ? cap(a.zs) : `<span class="et wa">Zone à préciser</span>`}</td><td><b>${esc(a.nom)}</b></td><td>${ed ? `<button class="b s d" data-ra="${esc(a.zs + "|" + a.nom)}">Retirer</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`)}</div>
-  ${APERCU ? "" : carte("Sauvegarde et export", "", `<div class="rang"><button class="b" id="x-save">Sauvegarder toutes les données</button><button class="b" id="x-csv">Exporter vers Excel (CSV)</button><button class="b" id="x-mod">Modèle par aire de santé</button></div><p class="mu pt-s">La sauvegarde se restaure en l'important comme un rapport, sur n'importe quel appareil.</p>`)}
-  ${Base.partage ? carte("Compte et accès", `${esc(Base.email())} · ${Base.role()}`, `<div class="rang"><button class="b" id="x-sync">Synchroniser maintenant</button><button class="b" id="x-out">Se déconnecter</button></div>${Base.role() === "admin" ? `<div class="tw"><table><tbody>${Base.profils().map(p => `<tr><td>${esc(p.email)}</td><td><select class="ch-in" style="width:auto" data-role="${p.id}" aria-label="Rôle">${[["attente", "En attente (aucun accès)"], ["lecteur", "Lecteur"], ["importateur", "Importateur"], ["admin", "Administrateur"]].map(([k, l]) => `<option value="${k}" ${k === p.role ? "selected" : ""}>${l}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>` : ""}`) : ""}`;
+  ${APERCU ? "" : carte("Sauvegarde et export", "", `<div class="rang">${ed ? `<button class="b" id="x-save">Sauvegarder toutes les données</button>` : ""}<button class="b" id="x-csv">Exporter vers Excel (CSV)</button>${ed ? `<button class="b" id="x-mod">Modèle par aire de santé</button>` : ""}</div>${ed ? `<p class="mu pt-s">La sauvegarde se restaure en l'important comme un rapport, sur n'importe quel appareil.</p>` : ""}`)}
+  ${carteAcces()}`;
 }
 const depot = () => `<div class="depot" id="depot"><h2>Importer les rapports du jour</h2><p class="mu">Rapports PowerPoint de tous les piliers (.pptx), données par aire (.csv, .xlsx) ou sauvegarde (.json). Plusieurs fichiers à la fois.</p><button class="b p" data-import>Choisir les fichiers</button></div>${journal.length ? `<section class="c"><h2>Dernière importation</h2><ul class="l">${journal.map(j => `<li><span class="et ${j.k}">${{ok:"Importé", wa:"À vérifier", ko:"Refusé"}[j.k]}</span> ${esc(j.t)}${j.p ? ` <button class="b s" data-cp="${esc(j.p)}">Créer ce pilier</button>` : ""}</li>`).join("")}</ul></section>` : ""}`;
 async function importer(files, cible){
@@ -248,9 +248,10 @@ async function importer(files, cible){
     } catch (e) { if (e.pilier) attentePilier.push(f); journal.push({k:"ko", t:`${f.name} : ${e.message}`, p:e.pilier}); }
   }
   if (ndChange) docs.push({id:"aires", data:{aires:nd}});
-  const n = journal.filter(j => j.k !== "ko").length;
+  const n = journal.filter(j => j.k !== "ko").length; if (Base.partage && docs.length) msg("Envoi au serveur…", 60000);
   try { if (docs.length) await Base.ecrire(docs); msg(n ? `${n} fichier${n > 1 ? "s" : ""} importé${n > 1 ? "s" : ""}` : "Aucun fichier importé"); }
-  catch (e) { journal.push({k:"wa", t:`Enregistré sur cet appareil, mais pas encore partagé : ${e.message}`}); msg("Partage impossible pour le moment"); }
+  catch (e) { journal.push({k:"wa", t:`Enregistré sur cet appareil. L'envoi au serveur a échoué (${e.message}) et sera refait automatiquement.`}); msg("Envoi au serveur impossible pour le moment"); }
+  if (Base.partage && docs.length && !journal.some(j => /serveur a échoué/.test(j.t))) journal.push(Base.attente() ? {k:"wa", t:"Pas de connexion : l'envoi au serveur se fera dès le retour d'Internet."} : {k:"ok", t:"Enregistré sur le serveur : les autres appareils le recevront en une minute environ."});
   charger(); if (!cible || journal.some(j => j.k !== "ok")) location.hash = "donnees"; rendre();
 }
 
@@ -282,9 +283,9 @@ function rendre(){
   $("#nav").innerHTML = [...ONG.slice(0, 6), ...piliers.map(p => [p.id, esc(p.nom)]), ...ONG.slice(6)].map(([k, l]) => `<a href="#${k}" ${k === p ? 'aria-current="page"' : ""}>${l}</a>`).join("");
   if (p !== derniere) { derniere = p; const c = $("#nav [aria-current]"), n = $("#nav"); n.scrollLeft = c.offsetLeft - n.offsetLeft - 60; }
   const vd = !tousRapports().length; $("#filtres").hidden = vd; $("#bt-import").hidden = !Base.peutEcrire();
-  $("#etat").textContent = vd ? "Aucune donnée importée" : `Dernier rapport : ${jl(fin())}${Base.attente() ? " · en attente de partage" : Base.partage && !navigator.onLine ? " · hors connexion" : ""}`;
+  etatHaut();
   if (!vd) filtres();
-  if (vd && p !== "donnees") $("#main").innerHTML = `<div class="tete"><h1>Commencez par importer vos rapports</h1><p class="mu">Sélectionnez en une fois tous les rapports quotidiens déjà disponibles. Le tableau de bord se remplit aussitôt.</p></div>${Base.peutEcrire() ? depot() : vide("Aucun rapport n'a encore été partagé.")}`;
+  if (vd && p !== "donnees") $("#main").innerHTML = `<div class="tete"><h1>Commencez par importer vos rapports</h1><p class="mu">Sélectionnez en une fois tous les rapports quotidiens déjà disponibles. Le tableau de bord se remplit aussitôt.</p></div>${Base.peutEcrire() ? depot() : vide(Base.enCours() ? "Réception des rapports depuis le serveur…" : "Aucun rapport n'a encore été importé par l'administrateur.")}`;
   else $("#main").innerHTML = PAGES[p] ? PAGES[p]() : vPilier(piliers.find(x => x.id === p));
   dessiner(); if (p === "rapports" && !vd) ouvrirRapport(); try { localStorage.setItem("riposte-filtres", JSON.stringify(F)); } catch {}
 }
@@ -305,32 +306,32 @@ document.addEventListener("click", async e => {
   else if (t.id === "x-save") sauvegarder();
   else if (t.id === "x-csv") exportCsv();
   else if (t.id === "x-mod") telecharger("modele_aires_de_sante.csv", csv([["date", "zone de sante", "aire de sante", "alertes", "suspects", "confirmes", "deces", "contacts a suivre", "contacts vus"], ...[...aires].filter(a => a.zs).sort((a, b) => a.zs.localeCompare(b.zs)).map(a => [fin() ? fin().split("-").reverse().join("/") : "", cap(a.zs), a.nom, "", "", "", "", "", ""])]), "text/csv");
-  else if (t.id === "x-sync") Base.synchroniser().then(ok => msg(ok ? "Données à jour" : "Pas de connexion Internet")).catch(er => msg(er.message));
-  else if (t.id === "x-out") { await Base.sortir(); location.reload(); }
+  else if (t.id === "x-sync") { msg("Synchronisation…", 60000); msg(await synchro() ? "Données à jour" : navigator.onLine ? "Synchronisation impossible pour le moment" : "Pas de connexion Internet"); }
+  else if (t.id === "x-out") { t.disabled = true; await Base.sortir(); location.reload(); }
   else if (t.id === "installer" && invite) { invite.prompt(); invite = null; t.hidden = true; }
 });
-document.addEventListener("submit", e => { if (soumetPiliers(e) || soumetRapports(e)) return; if (e.target.id !== "f-aire") return; e.preventDefault(); const nom = $("#a-nom").value.trim(), zs = $("#a-zs").value; if (nom && !aires.some(a => a.zs === zs && Lecture.up(a.nom) === Lecture.up(nom))) ecrireAires([...aires.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(nom)), {zs, nom}]); });
+document.addEventListener("submit", e => { if (soumetPiliers(e) || soumetRapports(e) || soumetAcces(e)) return; if (e.target.id !== "f-aire") return; e.preventDefault(); const nom = $("#a-nom").value.trim(), zs = $("#a-zs").value; if (nom && !aires.some(a => a.zs === zs && Lecture.up(a.nom) === Lecture.up(nom))) ecrireAires([...aires.filter(a => a.zs || Lecture.up(a.nom) !== Lecture.up(nom)), {zs, nom}]); });
 document.addEventListener("change", async e => {
   const t = e.target, v = t.value;
   if (t.id === "fichiers") { const f = [...t.files]; t.value = ""; if (f.length) importer(f, ciblePilier); return; }
   if (changeJour(t, v) || changeRapports(t, v) || await changePiliers(t, v)) return;
-  if (t.dataset.role) { try { await Base.changerRole(t.dataset.role, v); msg("Rôle modifié"); } catch (er) { msg(er.message); } rendre(); return; }
   if (t.id === "f-zs") { F.zs = v; F.as = ""; } else if (t.id === "f-as") { F.as = v; const a = aires.find(x => x.nom === v); if (a && a.zs) F.zs = a.zs; }
   else if (t.id === "f-per") { if (v === "perso") [F.de, F.a] = periode(); F.per = v; } else if (t.id === "f-de" && v) F.de = v; else if (t.id === "f-a" && v) F.a = v; else if (t.id === "f-carte") F.carte = v; else return;
   rendre();
 });
 ["dragover", "dragleave", "drop"].forEach(n => document.addEventListener(n, e => { if (!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return; e.preventDefault(); const d = $("#depot"); if (d) d.classList.toggle("on", n === "dragover"); if (n === "drop" && Base.peutEcrire()) importer([...e.dataTransfer.files]); }));
 let invite = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); invite = e; $("#installer").hidden = false; });
-addEventListener("online", () => Base.synchroniser().catch(() => {})); document.addEventListener("visibilitychange", () => { if (!document.hidden) Base.synchroniser().catch(() => {}); });
+addEventListener("online", () => synchro()); addEventListener("offline", () => etatHaut()); document.addEventListener("visibilitychange", () => { if (!document.hidden) synchro(); });
 function porte(html){ $("#nav").innerHTML = ""; $("#filtres").hidden = true; $("#bt-import").hidden = true; $("#etat").textContent = "Accès réservé"; $("#main").innerHTML = html; }
 async function demarrer(){
-  await Base.ouvrir(); Base.onChange = () => { charger(); rendre(); };
+  await Base.ouvrir(); Base.onChange = neuf => { if (!neuf) { etatHaut(); return; } charger(); const f = document.activeElement; if (f && f.closest("#main") && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)) { etatHaut(); msg("Nouvelles données reçues"); } else rendre(); };
+  Base.onVerrou = () => ecranCode("Le code d'accès a changé. Saisissez le nouveau code.");
   if (Base.partage){
-    let e; try { e = await Base.connexion(); } catch (er) { e = "login"; }
-    if (e === "login") { porte(`<form class="porte" id="f-log"><h1>Connexion</h1><label>E-mail<input class="ch-in" id="l-e" type="email" autocomplete="username" required></label><label>Mot de passe<input class="ch-in" id="l-p" type="password" autocomplete="current-password" required></label><p class="mu" id="l-m" role="alert"></p><button class="b p">Se connecter</button></form>`); $("#f-log").onsubmit = async ev => { ev.preventDefault(); $("#l-m").textContent = "Connexion…"; try { await Base.entrer($("#l-e").value.trim(), $("#l-p").value); demarrer(); } catch (er) { $("#l-m").textContent = /invalid/i.test(er.message) ? "E-mail ou mot de passe incorrect." : "Connexion impossible. Vérifiez Internet."; } }; return; }
-    if (e === "attente") { porte(`<div class="porte"><h1>Accès en attente</h1><p>Votre compte existe, mais l'administrateur doit encore lui donner un rôle.</p><button class="b p" onclick="location.reload()">Vérifier à nouveau</button><button class="b" id="x-out">Se déconnecter</button></div>`); return; }
+    let e; try { e = await Base.connexion(); } catch { e = "code"; }
+    if (e === "code") { ecranCode(); return; }
+    if (e === "attente") { ecranCode("Le serveur n'est pas prêt : relancez schema.sql dans Supabase (voir le guide)."); return; }
   }
-  charger(); rendre(); if (Base.partage) Base.synchroniser().catch(er => msg("Synchronisation impossible : " + er.message));
+  charger(); rendre(); if (Base.partage) { synchro(true); clearInterval(minuteur); minuteur = setInterval(() => { if (!document.hidden) synchro(); }, 60000); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 }
 if ("serviceWorker" in navigator && location.protocol.startsWith("http") && !APERCU) {

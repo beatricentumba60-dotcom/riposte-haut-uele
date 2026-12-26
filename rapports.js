@@ -54,8 +54,9 @@ function vRapports(){
   const L = listeRapports(); if (!L.some(r => r.date === RP.date)) RP.date = L.length ? L[0].date : "";
   const i = L.findIndex(r => r.date === RP.date);
   return `<div class="tete"><h1>${RP.date ? `${esc(nomType(RP.type))} : rapport du ${jl(RP.date)}` : "Rapports complets"}</h1><p class="mu">Tout le contenu du PowerPoint : textes, tableaux, graphiques, images et notes.${F.zs ? ` Les lignes de ${cap(F.zs)} sont surlignées.` : ""}</p></div>
+  <p class="seul-pdf">Riposte MVE Haut-Uélé. Contenu extrait du PowerPoint, exporté le ${new Date().toLocaleDateString("fr-FR", {day:"numeric", month:"long", year:"numeric"})}. La mise en page d'origine n'est pas reproduite.</p>
   <div class="c"><div class="rang"><select class="ch-in" id="rp-type" aria-label="Pilier" style="flex:1 1 170px;width:auto">${types.map(t => `<option value="${t}" ${t === RP.type ? "selected" : ""}>${esc(nomType(t))}</option>`).join("")}</select>
-  <button class="b" data-rp="1" aria-label="Rapport précédent" ${i >= 0 && i < L.length - 1 ? "" : "disabled"}>←</button><select class="ch-in" id="rp-date" aria-label="Date du rapport" style="flex:1 1 150px;width:auto">${L.map(r => `<option value="${r.date}" ${r.date === RP.date ? "selected" : ""}>${jl(r.date)}</option>`).join("")}</select><button class="b" data-rp="-1" aria-label="Rapport suivant" ${i > 0 ? "" : "disabled"}>→</button></div>
+  <button class="b" data-rp="1" aria-label="Rapport précédent" ${i >= 0 && i < L.length - 1 ? "" : "disabled"}>←</button><select class="ch-in" id="rp-date" aria-label="Date du rapport" style="flex:1 1 150px;width:auto">${L.map(r => `<option value="${r.date}" ${r.date === RP.date ? "selected" : ""}>${jl(r.date)}</option>`).join("")}</select><button class="b" data-rp="-1" aria-label="Rapport suivant" ${i > 0 ? "" : "disabled"}>→</button>${Base.peutEcrire() && L.length && !APERCU ? `<button class="b p" id="rp-pdf">Exporter en PDF</button>` : ""}</div>
   <form class="rang" id="rp-f"><input class="ch-in" id="rp-q" type="search" placeholder="Chercher un mot dans tous les rapports de la période" aria-label="Chercher" value="${esc(RP.q)}" style="flex:1 1 220px;width:auto"><button class="b">Chercher</button></form><div id="rp-res"></div></div>
   <div id="rp" class="rp">${L.length ? `<p class="mu">Ouverture du rapport…</p>` : vide("Aucun rapport de ce pilier sur cette période.")}</div>`;
 }
@@ -76,8 +77,30 @@ async function chercherRapports(n){
   for (const r of dans(tousRapports()).sort((a, b) => a.date < b.date ? 1 : -1)) { let d; try { d = await Base.lire(`pg|${r.id}`); } catch {} if (n !== chargeN) return; if (d) d.pages.forEach((p, i) => { const l = textePage(p).split("\n").filter(x => plat(x).includes(q)); if (l.length) o.push({r, i, ti:p.ti, l:l[0], k:l.length}); }); }
   const e = $("#rp-res"); if (!e) return; e.innerHTML = `<p class="mu pt-s">« ${esc(RP.q)} » : ${o.length ? `${o.length} diapositive${o.length > 1 ? "s" : ""}` : "aucun résultat sur cette période"}. <button class="b s" data-raz-q>Effacer</button></p>${o.length ? `<div style="max-height:300px;overflow:auto"><ul class="l rres">${o.slice(0, 100).map(x => `<li><button data-rr="${x.r.type}|${x.r.date}|${x.i}"><b>${jd(x.r.date)} · ${esc(nomType(x.r.type))}</b>, ${esc(court(x.ti || "diapositive " + (x.i + 1), 50))}</button><br><span class="mu pt-s">${surligne(court(x.l, 150))}</span></li>`).join("")}</ul></div>` : ""}`;
 }
+/* ---------- export PDF (administrateur) : le navigateur imprime le rapport affiché, en A4 paysage ---------- */
+async function exporterPdf(bt){
+  if (!Base.peutEcrire() || !RP.date) return;
+  const n = chargeN, nom = `Rapport ${nomType(RP.type)} ${RP.date}`.replace(/[^\p{L}\p{N} _-]/gu, "").replace(/\s+/g, "_"), fini = () => $$("#rp .dia").length && !$$("#rp [data-img] img:not([src])").length;
+  bt.disabled = true; msg("Préparation du PDF…", 60000);
+  for (let k = 0; k < 300 && !fini() && n === chargeN && !$("#rp > .info"); k++) await new Promise(ok => setTimeout(ok, 100)); // images encore en cours de lecture
+  if (n !== chargeN) return msg("Le rapport affiché a changé : recommencez l'export");
+  if (!fini()) { bt.disabled = false; return msg($$("#rp .dia").length ? "Les images ne sont pas toutes chargées : réessayez dans un instant" : "Ce rapport n'a pas de contenu complet à exporter", 5000); }
+  await Promise.all($$("#rp [data-img] img").map(i => i.decode().catch(() => {}))); if (document.fonts) await document.fonts.ready;
+  if (n !== chargeN) return msg("Le rapport affiché a changé : recommencez l'export");
+  const style = document.head.appendChild(Object.assign(document.createElement("style"), {textContent:"@page{size:A4 landscape;margin:10mm}"})), titre = document.title, det = [];
+  document.body.classList.add("mesure"); dessiner(); // graphiques et tableaux ajustés à la largeur de la page
+  $$("#rp details").forEach(d => { if (d.parentElement.classList.contains("dia") || (d.closest(".rgr") && d.closest(".rgr").querySelector("svg"))) { det.push([d, d.open]); d.open = true; d.classList.add("pdfv"); } });
+  $$("#rp .tw").forEach(w => { const tb = w.querySelector("table"); if (!tb) return; tb.style.removeProperty("--z"); const l = tb.offsetWidth; if (l > w.clientWidth + 1) tb.style.setProperty("--z", Math.floor(w.clientWidth / l * 100) / 100); });
+  $$("#rp .dia").forEach(s => { s.style.removeProperty("--d"); for (let z = 96; z >= 60 && s.getBoundingClientRect().height > 690; z -= 4) s.style.setProperty("--d", z / 100); }); // une diapositive par page si possible : un tableau coupé perdrait ses en-têtes
+  document.body.classList.remove("mesure"); document.title = nom; $(".msg") && ($(".msg").hidden = true);
+  const fin = () => { removeEventListener("afterprint", apres); removeEventListener("pointerdown", fin, true); style.remove(); document.title = titre; det.forEach(([d, o]) => { d.open = o; d.classList.remove("pdfv"); }); dessiner(); bt.disabled = false; };
+  const apres = () => { if (matchMedia("(pointer:fine)").matches) fin(); }; // sur téléphone, l'aperçu peut s'ouvrir après cet événement : on attend le prochain appui
+  addEventListener("afterprint", apres); bt.disabled = false; setTimeout(() => addEventListener("pointerdown", fin, true), 0);
+  print();
+}
 async function clicRapports(t, q){
   let x;
+  if ((x = q("#rp-pdf"))) { await exporterPdf(x); return true; }
   if ((x = q("[data-rp]"))) { const L = listeRapports(), i = L.findIndex(r => r.date === RP.date) + +x.dataset.rp; if (L[i]) { RP.date = L[i].date; rendre(); } return true; }
   if ((x = q("[data-dia]"))) { aller(x.dataset.dia); return true; }
   if ((x = q("[data-rr]"))) { const [ty, d, i] = x.dataset.rr.split("|"); RP.type = ty; RP.date = d; rendre(); const att = k => $("#dia" + i) ? aller(i) : k && setTimeout(() => att(k - 1), 100); att(30); return true; }
